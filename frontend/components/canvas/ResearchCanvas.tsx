@@ -24,6 +24,8 @@ import { useUIStore } from "@/stores";
 
 const NODE_TYPES: import("@xyflow/react").NodeTypes = { research: ResearchNode };
 const EDGE_TYPES: import("@xyflow/react").EdgeTypes = { research: ResearchEdge };
+// layoutMindmap returns node centers, not top-left corners.
+const NODE_ORIGIN: import("@xyflow/react").NodeOrigin = [0.5, 0.5];
 
 /** Module-level handle so the toolbar (outside the ReactFlow provider) can
  *  drive zoom / fit / fullscreen. Populated by ResearchCanvas on mount. */
@@ -55,11 +57,12 @@ export function ResearchCanvas() {
       id: n.id,
       type: "research",
       position: { x: n.x, y: n.y },
-      data: {},
+      data: { side: n.side },
     }));
     const layoutEdges: Edge[] = layout.edges.map((e, i) => ({
       id: `e-${e.source}-${e.target}-${i}`,
       source: e.source,
+      sourceHandle: e.side,
       target: e.target,
       type: "research",
       data: { side: e.side },
@@ -122,6 +125,7 @@ export function ResearchCanvas() {
         onNodeDragStop={handleNodeDragStop}
         nodeTypes={NODE_TYPES}
         edgeTypes={EDGE_TYPES}
+        nodeOrigin={NODE_ORIGIN}
         fitView
         minZoom={0.2}
         maxZoom={2}

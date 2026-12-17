@@ -66,13 +66,13 @@ function defaultSide(
 /** A node is visible if none of its ancestors is collapsed. */
 function isVisible(
   node: ResearchNode,
-  bp: Map<string | null, ResearchNode[]>,
+  index: Map<string, ResearchNode>,
 ): boolean {
   let cursor = node;
   while (cursor.parentId) {
-    const arr = bp.get(cursor.parentId);
-    if (!arr || arr.length === 0) return false;
-    cursor = arr[0];
+    const parent = index.get(cursor.parentId);
+    if (!parent) return false;
+    cursor = parent;
     if (cursor.collapsed) return false;
   }
   return true;
@@ -133,7 +133,19 @@ export function layoutMindmap(nodes: ResearchNode[]): LayoutResult {
     const tree = buildSideTree(branches, bp, index);
     if (!tree) return;
     const hr = hierarchy.hierarchy<HNode>(tree);
-    const layout = hierarchy.tree<HNode>().nodeSize([0, Y_SPACING]);
+    // d3.tree puts the sibling axis in `x` (1 unit = one Y_SPACING slot) and depth in `y`.
+    // shortcut: fixed height estimate per node type (finding text renders 45-110px tall);
+    // switch to measured heights (d3-flextree is installed) if node text grows.
+    const slots = (h: hierarchy.HierarchyPointNode<HNode>) => {
+      const n = index.get(h.data.id);
+      return n && isFineNode(n) ? 2.5 : 1;
+    };
+    const layout = hierarchy
+      .tree<HNode>()
+      .nodeSize([1, 1])
+      .separation(
+        (a, b) => (slots(a) + slots(b)) / 2 + (a.parent === b.parent ? 0 : 0.5),
+      );
     layout(hr);
     // Collect the raw y positions, then re-center the whole side so it is
     // symmetric around y = 0 (the root's line).
@@ -146,7 +158,7 @@ export function layoutMindmap(nodes: ResearchNode[]): LayoutResult {
       if (!node) return;
       raw.push({
         id: rawId,
-        y: lNode.y ?? 0,
+        y: lNode.x ?? 0,
         width: nodeWidth(node),
         depth: lNode.depth === 0 ? 1 : lNode.depth,
       });
@@ -204,11 +216,11 @@ export function layoutMindmap(nodes: ResearchNode[]): LayoutResult {
 
   for (const n of nodes) {
     if (!n.parentId) continue;
-    if (!isVisible(n, bp)) continue;
+    if (!isVisible(n, index)) continue;
     const parent = index.get(n.parentId);
-    if (!parent || !isVisible(parent, bp)) continue;
-    const side =
-      defaultSide(parent, bp, root.id) === "left" ? "left" : "right";
+    if (!parent || !isVisible(parent, index)) continue;
+    // An edge belongs to its child's side; the root itself has no side.
+    const side = positions.get(n.id)?.side ?? "right";
     result.edges.push({ source: n.parentId, target: n.id, side });
   }
 

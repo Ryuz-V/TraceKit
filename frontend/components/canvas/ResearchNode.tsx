@@ -1,6 +1,6 @@
 "use client";
 
-import type { NodeProps } from "@xyflow/react";
+import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useMindmapStore, useUIStore } from "@/stores";
 import { citationForNode, citationChip } from "@/lib/nodeHelpers";
 import type { Citation } from "@/types";
@@ -28,6 +28,7 @@ export function ResearchNode(props: NodeProps) {
     selectedId === node.id;
   const isTopic = node.type === "topic" || node.type === "subtopic";
   const citation = citationForNode(node, citations);
+  const side = (props.data as { side?: "left" | "right" | "center" }).side;
 
   const handleOpen = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -45,6 +46,21 @@ export function ResearchNode(props: NodeProps) {
         isSelected ? "bg-accent/15 ring-1 ring-accent/40" : "",
       )}
     >
+      {/* Invisible anchors so edges can attach; source ids match the edge's side. */}
+      {side !== "left" && (
+        <Handle type="source" id="right" position={Position.Right} isConnectable={false} style={HIDDEN_HANDLE} />
+      )}
+      {side !== "right" && (
+        <Handle type="source" id="left" position={Position.Left} isConnectable={false} style={HIDDEN_HANDLE} />
+      )}
+      {side !== "center" && (
+        <Handle
+          type="target"
+          position={side === "left" ? Position.Right : Position.Left}
+          isConnectable={false}
+          style={HIDDEN_HANDLE}
+        />
+      )}
       <div
         className={cn(
           "text-center",
@@ -95,6 +111,8 @@ export function ResearchNode(props: NodeProps) {
     </div>
   );
 }
+
+const HIDDEN_HANDLE = { opacity: 0, pointerEvents: "none" } as const;
 
 export function CitationChip({ citation }: { citation: Citation }) {
   return (
