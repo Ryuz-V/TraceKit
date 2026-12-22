@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { useChatStore, useMindmapStore } from "@/stores";
-import { researchService } from "@/services/mockResearchService";
+import { researchService } from "@/services/apiResearchService";
 import { ExecutionModeSelector } from "./ExecutionModeSelector";
 import { ModelSelector } from "./ModelSelector";
 import type { ExecutionMode, ModelId } from "@/types";
@@ -70,6 +70,19 @@ export function ResearchChat() {
         model,
       });
       useChatStore.getState().appendAssistant(assistant);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Failed to reach backend API.";
+      useChatStore.getState().appendAssistant({
+        id: `msg-err-${Date.now()}`,
+        role: "assistant",
+        content: `Gagal menghubungi backend FastAPI/Ollama: ${msg}`,
+        createdAt: new Date().toISOString(),
+        toolActivity: {
+          title: "Connection error",
+          status: "error",
+        },
+      });
     } finally {
       useChatStore.getState().setBusy(false);
     }
