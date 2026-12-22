@@ -104,14 +104,15 @@ def _retrieve_sources_node(state: ResearchState) -> ResearchState:
 
 def _synthesize_node(state: ResearchState) -> ResearchState:
     model_name = _resolve_ollama_model(state.get("requested_model", "local"))
-    if not settings.ollama_api_key_configured:
+    is_cloud = "ollama.com" in settings.ollama_base_url
+    if is_cloud and not settings.ollama_api_key_configured:
         raise ValueError(
             "OLLAMA_API_KEY belum diisi di .env. Buat API key di https://ollama.com/settings/keys."
         )
 
     with trace_span(
         op="gen_ai.chat",
-        name=f"Ollama Cloud chat ({model_name})",
+        name=f"Ollama chat ({model_name})",
         attributes={
             "agent.name": "research_intelligence_agent",
             "research.stage": "synthesize",
@@ -121,16 +122,18 @@ def _synthesize_node(state: ResearchState) -> ResearchState:
             "research.conversation_id": state.get("conversation_id"),
         },
     ) as span:
-        llm = ChatOllama(
-            model=model_name,
-            base_url=settings.ollama_base_url,
-            temperature=0.2,
-            client_kwargs={
+        ollama_kwargs: dict[str, Any] = {
+            "model": model_name,
+            "base_url": settings.ollama_base_url,
+            "temperature": 0.2,
+        }
+        if is_cloud:
+            ollama_kwargs["client_kwargs"] = {
                 "headers": {
                     "Authorization": f"Bearer {settings.ollama_api_key}",
                 }
-            },
-        )
+            }
+        llm = ChatOllama(**ollama_kwargs)
 
         context_lines = [
             f"- [{item.get('kind', 'node')}] {item.get('label', '')}"
@@ -143,8 +146,9 @@ def _synthesize_node(state: ResearchState) -> ResearchState:
         ]
 
         system_prompt = (
-            "You are TraceKit, a Research Intelligence Agent. "
-            "Give clear, structured, evidence-oriented answers. "
+            "You are TraceKit, a helpful Research Intelligence Agent. "
+            "If the user greets you (e.g. 'halo', 'hi'), reply warmly and ask what they want to research. "
+            "For research questions, give clear, structured, evidence-oriented answers. "
             "If you reference attached case nodes or retrieved sources, cite them explicitly. "
             "Do not fabricate citations or URLs that were not provided. "
             "Reply in the same language as the user's question."

@@ -108,7 +108,7 @@ def chat(payload: ChatRequest) -> dict[str, Any]:
         "toolActivity": {
             "title": "Research synthesis complete",
             "status": "done",
-            "detail": f"Ollama Cloud ({result.get('model_used', settings.ollama_model)}) · {payload.executionMode}",
+            "detail": f"{'Ollama Cloud' if 'ollama.com' in settings.ollama_base_url else 'Ollama Local'} ({result.get('model_used', settings.ollama_model)}) · {payload.executionMode}",
         },
     }
 

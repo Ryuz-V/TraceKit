@@ -18,9 +18,9 @@ def _is_configured(value: str | None, placeholders: tuple[str, ...]) -> bool:
 class Settings:
     """Runtime settings for the Research Intelligence backend."""
 
-    ollama_base_url: str = os.getenv("OLLAMA_BASE_URL", "https://ollama.com")
+    ollama_base_url: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
     ollama_api_key: str = os.getenv("OLLAMA_API_KEY", "")
-    ollama_model: str = os.getenv("OLLAMA_MODEL", "deepseek-v4.1-flash")
+    ollama_model: str = os.getenv("OLLAMA_MODEL", "deepseek-r1:1.5b")
     tavily_api_key: str = os.getenv("TAVILY_API_KEY", "")
     sentry_dsn: str = os.getenv("SENTRY_DSN", "")
     sentry_environment: str = os.getenv("SENTRY_ENVIRONMENT", "development")

@@ -51,7 +51,13 @@ export class ApiResearchService implements ResearchService {
     });
 
     if (!res.ok) {
-      const detail = await res.text();
+      let detail = "";
+      try {
+        const body = await res.json();
+        detail = body?.detail ?? JSON.stringify(body);
+      } catch {
+        detail = await res.text();
+      }
       throw new Error(`Backend error (${res.status}): ${detail}`);
     }
 
