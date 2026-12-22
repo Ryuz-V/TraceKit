@@ -1,0 +1,90 @@
+*This is a submission for the [Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02)*
+
+## What I Built
+
+**TraceKit** is a **Research Intelligence Agent** workspace designed for developers, academic researchers, analysts, and curious learners who need **traceable, evidence-based research** rather than unverified LLM summaries.
+
+Instead of returning a single wall of text, TraceKit turns a natural-language research question into a structured investigation:
+1. **Plans** the investigation by classifying the domain (Technology & Software Engineering, Academic, Business/Market, or General Research) and estimating an adaptive research depth.
+2. **Retrieves & deduplicates** sources from the public web (Tavily), academic sources, and user-uploaded documents.
+3. **Extracts & cross-checks** atomic claims against source evidence, surfacing agreements, gaps, and contradictions.
+4. **Validates citations** and outputs both a canonical report and an interactive **mindmap workspace** (built with Next.js 14, `@xyflow/react`, `d3-hierarchy`, and Zustand) styled like an investigator's case file—complete with `VERIFIED` / `DISPUTED` / `UNVERIFIED` stamps and exhibit-style citation links.
+
+### Model & Harness
+- **Orchestration Harness:** **LangGraph** state machine (`intake` → `classify_domain` → `estimate_depth` → `plan_research` → `retrieve_sources` → `fetch_and_parse` → `deduplicate` → `extract_evidence` → `assess_evidence` → `cross_check` → `adequacy_gate` → `synthesize_report` → `validate_citations`) with bounded iteration loops and human-in-the-loop approval checkpoints.
+- **Execution Modes:** `Autonomous`, `Human-Assisted` (pauses for approval at plan/evidence/final checkpoints), and `Hybrid` (runs solo and pauses only on ambiguity or unresolved conflicts).
+- **Models & Backend:** Python + FastAPI backend with pluggable LLM provider adapters (supporting models such as Claude Opus 5.5, Claude Sonnet 4, GPT-5, or local models).
+
+## Demo
+<!-- Replace with your live app link or embedded demo video (e.g., Loom / YouTube) showing TraceKit running a research session and the mindmap updating. -->
+- **Live / Video Demo:** `[Add your demo video or deployed URL here]`
+
+## Code
+<!-- Replace with your public GitHub repository URL if you make it public. -->
+- **Repository:** `[Add your GitHub repository URL here]`
+
+## How I Traced My Agent with Sentry
+
+TraceKit uses **Sentry Agent Tracing** (via the **Sentry Python SDK** with LangGraph integration and custom spans) in the backend/worker runtime so every research run is observable from intake to citation validation.
+
+### Trace Hierarchy
+Each research run emits a parent `research.run` trace with stage-level and tool/model child spans:
+
+```text
+research.run
+  ├── research.plan
+  │    └── llm.call
+  ├── research.retrieve_sources
+  │    ├── tool.web_search (Tavily)
+  │    ├── tool.academic_search
+  │    └── tool.document_parse
+  ├── research.extract_evidence
+  │    └── llm.call
+  ├── research.cross_check
+  │    ├── tool.source_deduplicate
+  │    └── llm.call
+  ├── research.synthesize_report
+  │    └── llm.call
+  └── research.validate_citations
+```
+
+### Span Attributes & Privacy-Safe Telemetry
+Every trace records structured metadata without leaking raw user prompts or private uploaded document text:
+- `agent.name = "research_intelligence_agent"`
+- `research.session_id`, `research.run_id`, `research.domain`, `research.execution_mode`, `research.depth_level`, and `research.stage`
+- Provider & model identifiers, input/output token counts, estimated cost, pricing version, retry counts, and source counts
+
+### Where It Shows Up in Sentry
+- **Dashboards → AI Agents (Overview, Models, Tools):** Tracks run-level latency (p50/p95), token consumption across planner/extractor/synthesizer calls, estimated cost, and tool success/failure rates (e.g., Tavily search vs. document parsing).
+- **AI Spans View:** Inspects the exact waterfall of LangGraph nodes, bounded retrieval loops (`adequacy_gate`), and retry behavior.
+- **Conversations View:** Correlates multi-turn follow-up questions and Human-Assisted/Hybrid approval pauses and resumes under a single conversation ID.
+
+## What the Traces Showed
+<!-- Replace the placeholders below with the actual numbers, bottlenecks, and fixes observed in your Sentry traces before publishing. -->
+
+### 1. How the agent performs (latency, tokens, cost)
+- **End-to-end latency:** `[e.g., p50 / p95 run duration from Sentry AI Agents Overview]`
+- **Token usage & cost:** `[e.g., average input/output tokens per run and estimated cost breakdown by node: plan_research vs. extract_evidence vs. synthesize_report]`
+- **Tool performance:** `[e.g., Tavily search latency and success rate vs. document parsing duration]`
+
+### 2. What went wrong
+- `[Describe the specific issue surfaced in your Sentry AI Spans—for example: redundant retrieval loops in adequacy_gate, slow document parsing blocking the pipeline, high token usage in extract_evidence from un-deduplicated sources, or a failing external search call.]`
+
+### 3. How you fixed it
+- `[Describe the concrete code/config fix you made—for example: tightening deduplication before extract_evidence, bounding max_iterations / max_sources in depth_policy, adding retry/timeout handling on web search, or switching lighter stages to a faster model—and show how the subsequent Sentry trace improved.]`
+
+## Traces and Screenshots
+<!-- Required: Replace these placeholders with real screenshots from your Sentry dashboard (AI Agents Overview, AI Spans waterfall, Models/Tools breakdown, or Conversations view). -->
+1. **AI Agents Overview (Latency, Tokens & Cost):**
+   `![Sentry AI Agents Overview](path-or-url-to-screenshot-1.png)`
+2. **AI Spans Waterfall (LangGraph Nodes & Tool Calls):**
+   `![Sentry AI Spans Waterfall](path-or-url-to-screenshot-2.png)`
+3. **Before vs. After Fix Trace Comparison:**
+   `![Before and After Trace](path-or-url-to-screenshot-3.png)`
+
+## Bonus
+- **Conversations & Human-in-the-Loop Correlation:** Using Sentry's conversation ID correlation, multi-turn research sessions and `Human-Assisted` / `Hybrid` approval pauses (`approval_plan`, `approval_evidence`, `approval_final`) can be inspected as one continuous thread rather than disconnected runs.
+- **Spotting Wasted Tokens Early:** By separating `llm.call` spans per LangGraph stage (`research.plan`, `research.extract_evidence`, `research.cross_check`, `research.synthesize_report`), it is immediately visible which stage consumes the most context tokens—making it easy to spot un-deduplicated source chunks or overly verbose prompts.
+
+<!-- Don't forget to add a cover image if you want! -->
+
