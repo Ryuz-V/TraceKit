@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { Search, X } from "lucide-react";
 import { useMindmapStore } from "@/stores";
 import { getAncestorIds } from "@/lib/tree";
+import { nodeTypeLabel } from "@/lib/nodeHelpers";
 import { canvasRef } from "@/components/canvas/ResearchCanvas";
+import { VerificationStamp } from "@/components/canvas/ResearchNode";
 
 export function SearchDialog({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState("");
@@ -13,9 +15,9 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
   const results = q
     ? nodes
         .filter((n) =>
-          (n.title + " " + (n.description ?? "")).toLowerCase().includes(
-            q.toLowerCase(),
-          ),
+          (n.title + " " + (n.description ?? ""))
+            .toLowerCase()
+            .includes(q.toLowerCase()),
         )
         .slice(0, 12)
     : [];
@@ -45,7 +47,7 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center gap-2 border-b border-line px-3 py-2.5">
-        <Search size={15} className="text-secondary" />
+        <Search size={15} className="text-muted" />
         <input
           autoFocus
           value={q}
@@ -53,10 +55,11 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
           onKeyDown={(e) => {
             if (e.key === "Enter" && results[0]) focusResult(results[0].id);
           }}
-          placeholder="Search nodes, findings, sources…"
-          className="flex-1 bg-transparent text-[14px] text-primary placeholder:text-secondary/60 focus:outline-none"
+          placeholder="Search clues, evidence, witnesses…"
+          className="flex-1 bg-transparent text-[14px] text-primary placeholder:text-muted focus:outline-none"
         />
         <button
+          type="button"
           onClick={onClose}
           className="text-secondary hover:text-primary"
           aria-label="Close search"
@@ -66,22 +69,35 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
       </div>
       <div className="max-h-72 overflow-y-auto p-1">
         {results.length === 0 ? (
-          <div className="px-3 py-6 text-center text-[12px] text-secondary/60">
-            No matches for “{q}”.
+          <div className="px-3 py-6 text-center text-[12px] text-muted">
+            {q
+              ? `No clues or witnesses matching “${q}”.`
+              : "Type to search clues, evidence, or witnesses in this case."}
           </div>
         ) : (
           <ul className="space-y-0.5">
             {results.map((r) => (
               <li key={r.id}>
                 <button
+                  type="button"
                   onClick={() => focusResult(r.id)}
-                  className="w-full rounded-md px-3 py-2 text-left hover:bg-line/30"
+                  className="w-full rounded-md px-3 py-2 text-left hover:bg-line/40"
                 >
-                  <div className="text-[13px] font-medium text-primary">
-                    {r.title}
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-muted">
+                      {nodeTypeLabel(r)}
+                    </span>
+                    <span className="truncate text-[13px] font-medium text-primary">
+                      {r.title}
+                    </span>
+                    <VerificationStamp
+                      status={r.verificationStatus}
+                      nodeId={r.id}
+                      tilt={false}
+                    />
                   </div>
                   {r.description && (
-                    <div className="line-clamp-1 text-[11px] text-secondary">
+                    <div className="mt-0.5 line-clamp-1 text-[11px] text-secondary">
                       {r.description}
                     </div>
                   )}

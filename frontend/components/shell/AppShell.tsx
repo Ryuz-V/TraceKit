@@ -1,103 +1,87 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import { Sidebar } from "@/components/shell/Sidebar";
-import { TopToolbar } from "@/components/shell/TopToolbar";
+import { useEffect, useState } from "react";
 import { IconRail } from "@/components/shell/IconRail";
 import {
   ResearchCanvas,
   ResearchCanvasProvider,
-  canvasRef,
 } from "@/components/canvas/ResearchCanvas";
 import { ResearchAssistantPanel } from "@/components/assistant/ResearchAssistantPanel";
 import { NodePropertiesPanel } from "@/components/details/NodePropertiesPanel";
 import { CitationViewer } from "@/components/details/CitationViewer";
 import { TooltipProvider } from "@/components/ui/primitives";
-import { useMindmapStore, useUIStore, useChatStore } from "@/stores";
+import { useMindmapStore } from "@/stores";
 import { researchService } from "@/services/mockResearchService";
-import { SAMPLE_PROJECT_ID, sampleProjects } from "@/mocks/sample";
+import { getCaseNumber } from "@/lib/nodeHelpers";
+import type { Project } from "@/types";
 import { SearchDialog } from "./SearchDialog";
-import { isTypingTarget } from "@/lib/shortcuts";
 
 export function AppShell() {
-  const [activeProject, setActiveProject] = useState(sampleProjects[0]);
-  const projectId = useMindmapStore((s) => s.projectId);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [activeProject, setActiveProject] = useState<Project | null>(null);
   const setProject = useMindmapStore((s) => s.setProject);
-  const [loaded, setLoaded] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
-  // Load project data through the service (no direct mock import in components).
+  // Load projects and initial case data through ResearchService.
   useEffect(() => {
     let cancelled = false;
-    async function load(id: string) {
+    async function init() {
+      const list = await researchService.listProjects();
+      if (cancelled || list.length === 0) return;
+      const first = list[0];
       const [nodes, citations] = await Promise.all([
-        researchService.getNodes(id),
-        researchService.getCitations(id),
+        researchService.getNodes(first.id),
+        researchService.getCitations(first.id),
       ]);
       if (cancelled) return;
-      setProject(id, nodes, citations);
-      setLoaded(true);
+      setProjects(list);
+      setActiveProject(first);
+      setProject(first.id, nodes, citations);
+      useMindmapStore.temporal.getState().clear();
     }
-    load(SAMPLE_PROJECT_ID);
+    init();
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setProject]);
+
+  // Global Cmd/Ctrl+K shortcut to open search dialog.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const handleSelectProject = useCallback(
-    (id: string) => {
-      const project = sampleProjects.find((p) => p.id === id);
-      if (!project) return;
-      setActiveProject(project);
-    },
-    [],
-  );
-
-  const toolbarHandles = {
-    onZoomIn: () => canvasRef.current?.zoomIn(),
-    onZoomOut: () => canvasRef.current?.zoomOut(),
-    onFit: () => canvasRef.current?.fit(),
-    onFullscreen: () => canvasRef.current?.fullscreen(),
-    onSearch: () => setSearchOpen(true),
-    onUndo: () =>
-      useMindmapStore.temporal.getState().undo(),
-    onRedo: () =>
-      useMindmapStore.temporal.getState().redo(),
-    onRelayout: () =>
-      useMindmapStore.getState().clearAllPositions(),
-    canUndo: false,
-    canRedo: false,
-    zoomPercent: 1,
-    synced: false,
-    onOpenShortcuts: () => {},
+  const currentProject: Project = activeProject ?? {
+    id: "loading",
+    name: "Loading case…",
+    domain: "",
+    lastUpdated: new Date().toISOString(),
+    nodeCount: 0,
   };
+
+  const caseNumber = getCaseNumber(currentProject.id, projects);
 
   return (
     <TooltipProvider>
-      <div className="flex h-screen w-full overflow-hidden bg-canvas text-primary">
-        <Sidebar
-          activeProjectId={activeProject.id}
-          onSelectProject={handleSelectProject}
-        />
-
+      <div className="relative flex h-screen w-full overflow-hidden bg-canvas text-primary">
         <div className="flex min-w-0 flex-1 flex-col">
-          <TopToolbar project={activeProject} handles={toolbarHandles} />
-          <div className="flex min-h-0 flex-1">
-            <div className="flex min-w-0 flex-1 flex-col">
-              <ResearchCanvasProvider>
-                <ResearchCanvas />
-              </ResearchCanvasProvider>
-            </div>
-
-            {searchOpen && <SearchDialog onClose={() => setSearchOpen(false)} />}
-
-            <ResearchAssistantPanel />
-            <NodePropertiesPanel />
-            <CitationViewer />
-            <IconRail />
-          </div>
+          <ResearchCanvasProvider>
+            <ResearchCanvas caseNumber={caseNumber} />
+          </ResearchCanvasProvider>
         </div>
+
+        {searchOpen && <SearchDialog onClose={() => setSearchOpen(false)} />}
+
+        <ResearchAssistantPanel />
+        <NodePropertiesPanel />
+        <CitationViewer />
+        <IconRail />
       </div>
     </TooltipProvider>
   );

@@ -23,16 +23,47 @@ export const X_SPACING = 300;
 export const Y_SPACING = 46;
 
 function isFineNode(node: ResearchNode): boolean {
-  return (
-    node.type === "finding" ||
-    node.type === "evidence" ||
-    node.type === "claim" ||
-    node.type === "question"
-  );
+  if (node.parentId === null) return false;
+  return node.type !== "topic" && node.type !== "subtopic";
 }
 
 function nodeWidth(node: ResearchNode): number {
+  if (node.parentId === null) return 260;
   return isFineNode(node) ? 400 : 240;
+}
+
+/** Estimates vertical slot height (in units of Y_SPACING) so rich nodes never overlap. */
+function estimateSlots(node: ResearchNode | undefined): number {
+  if (!node) return 1;
+  if (!isFineNode(node)) return 1.15;
+
+  const hasStamp =
+    node.verificationStatus === "verified" ||
+    node.verificationStatus === "disputed";
+  const titleChars = node.title.length + (hasStamp ? 11 : 0);
+  const titleLines = Math.max(1, Math.ceil(titleChars / 44));
+  let px = 12 + titleLines * 18;
+
+  if (node.description) {
+    const descLines = Math.min(3, Math.max(1, Math.ceil(node.description.length / 54)));
+    px += 4 + descLines * 15.5;
+  }
+
+  const evCount = Math.min(2, node.evidence.length);
+  if (evCount > 0) {
+    for (let i = 0; i < evCount; i++) {
+      const evLines = Math.min(2, Math.max(1, Math.ceil(node.evidence[i].length / 48)));
+      px += 4 + evLines * 14 + 4;
+    }
+  }
+
+  if (node.citationIds.length > 0) {
+    px += 24;
+  }
+
+  // Extra vertical breathing room between adjacent dossier entries
+  px += 20;
+  return Math.max(2.1, px / Y_SPACING);
 }
 
 function buildIndex(nodes: ResearchNode[]): Map<string, ResearchNode> {
@@ -89,9 +120,7 @@ function buildBranch(
   index: Map<string, ResearchNode>,
 ): HNode {
   if (index.get(node.id)?.collapsed) return { id: node.id };
-  const kids = (bp.get(node.id) ?? [])
-    .filter((c) => !c.collapsed || true)
-    .sort((a, b) => a.order - b.order);
+  const kids = (bp.get(node.id) ?? []).sort((a, b) => a.order - b.order);
   const children = kids.map((k) => buildBranch(k, bp, index));
   return { id: node.id, children: children.length ? children : undefined };
 }
@@ -133,22 +162,17 @@ export function layoutMindmap(nodes: ResearchNode[]): LayoutResult {
     const tree = buildSideTree(branches, bp, index);
     if (!tree) return;
     const hr = hierarchy.hierarchy<HNode>(tree);
-    // d3.tree puts the sibling axis in `x` (1 unit = one Y_SPACING slot) and depth in `y`.
-    // shortcut: fixed height estimate per node type (finding text renders 45-110px tall);
-    // switch to measured heights (d3-flextree is installed) if node text grows.
-    const slots = (h: hierarchy.HierarchyPointNode<HNode>) => {
-      const n = index.get(h.data.id);
-      return n && isFineNode(n) ? 2.5 : 1;
-    };
+    const slots = (h: hierarchy.HierarchyPointNode<HNode>) =>
+      estimateSlots(index.get(h.data.id));
+
     const layout = hierarchy
       .tree<HNode>()
       .nodeSize([1, 1])
       .separation(
-        (a, b) => (slots(a) + slots(b)) / 2 + (a.parent === b.parent ? 0 : 0.5),
+        (a, b) => (slots(a) + slots(b)) / 2 + (a.parent === b.parent ? 0 : 0.65),
       );
     layout(hr);
-    // Collect the raw y positions, then re-center the whole side so it is
-    // symmetric around y = 0 (the root's line).
+
     const raw: Array<{ id: string; y: number; width: number; depth: number }> =
       [];
     hr.each((lNode: hierarchy.HierarchyNode<HNode>) => {
@@ -219,7 +243,6 @@ export function layoutMindmap(nodes: ResearchNode[]): LayoutResult {
     if (!isVisible(n, index)) continue;
     const parent = index.get(n.parentId);
     if (!parent || !isVisible(parent, index)) continue;
-    // An edge belongs to its child's side; the root itself has no side.
     const side = positions.get(n.id)?.side ?? "right";
     result.edges.push({ source: n.parentId, target: n.id, side });
   }
@@ -249,4 +272,3 @@ export function clearManualPositions(nodes: ResearchNode[]): ResearchNode[] {
 }
 
 export { getSubtreeIds, flattenVisible };
-

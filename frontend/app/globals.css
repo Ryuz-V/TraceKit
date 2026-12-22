@@ -3,16 +3,22 @@
 @tailwind utilities;
 
 :root {
-  --color-canvas: #171717;
-  --color-surface: #202020;
-  --color-toolbar: #1d1d1d;
-  --color-panel: #1c1c1c;
-  --color-overlay: #222222;
-  --color-line: #303030;
-  --color-text-primary: #e5e7eb;
-  --color-text-secondary: #9ca3af;
-  --color-accent: #3b82f6;
-  --color-evidence: #2f9e6e;
+  /* Single source of truth: RGB channels for Tema Detektif "Berkas Kasus" */
+  --color-canvas: 20 22 26;       /* #14161A */
+  --color-surface: 25 28 33;      /* #191C21 */
+  --color-toolbar: 23 26 30;      /* #171A1E */
+  --color-panel: 22 25 29;        /* #16191D */
+  --color-overlay: 30 34 40;      /* #1E2228 */
+  --color-line: 42 46 53;         /* #2A2E35 */
+  --color-primary: 223 225 228;   /* #DFE1E4 */
+  --color-secondary: 167 173 184; /* #A7ADB8 */
+  --color-accent: 200 164 106;    /* #C8A46A — Kraft / map arsip */
+  --color-evidence: 200 164 106;  /* #C8A46A — Tag exhibit & kutipan bukti */
+  --color-edge: 100 107 119;      /* #646B77 */
+  --color-verified: 111 174 124;  /* #6FAE7C */
+  --color-disputed: 224 106 92;   /* #E06A5C */
+  --color-muted: 140 147 160;     /* #8C93A0 */
+  --color-dots: 34 38 44;         /* #22262C */
 }
 
 * {
@@ -28,18 +34,27 @@ body,
 
 body {
   margin: 0;
-  background: var(--color-canvas);
-  color: var(--color-text-primary);
+  background: rgb(var(--color-canvas));
+  color: rgb(var(--color-primary));
   font-family: var(--font-inter), system-ui, sans-serif;
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
 
-/* ---- React Flow theme overrides for a dark mindmap look ---- */
+/* ---- React Flow theme overrides for Dossier mindmap ---- */
 .react-flow__node {
   background: transparent;
-  border-radius: 0;
+  border-radius: 2px;
+}
+
+.react-flow__node:focus {
+  outline: none;
+}
+
+.react-flow__node:focus-visible {
+  outline: 2px solid rgb(var(--color-accent));
+  outline-offset: 3px;
 }
 
 .react-flow__node .react-node-handle {
@@ -47,16 +62,16 @@ body {
 }
 
 .react-flow__edge {
-  stroke: var(--color-line);
+  stroke: rgb(var(--color-edge));
   stroke-width: 1.25;
 }
 
 .react-flow__edge.selected {
-  stroke: var(--color-accent);
+  stroke: rgb(var(--color-accent));
 }
 
 .react-flow__edge text {
-  fill: var(--color-text-secondary);
+  fill: rgb(var(--color-secondary));
 }
 
 .react-flow__attribution {
@@ -64,8 +79,8 @@ body {
 }
 
 .react-flow__minimap {
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
+  background: rgb(var(--color-surface));
+  border: 1px solid rgb(var(--color-line));
   border-radius: 8px;
 }
 
@@ -78,9 +93,9 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #333;
+  background: rgb(var(--color-line));
   border-radius: 6px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #444;
+  background: rgb(var(--color-edge) / 0.6);
 }

@@ -1,26 +1,29 @@
 "use client";
 
 import { useState } from "react";
-import { useMindmapStore, useUIStore } from "@/stores";
+import { useChatStore, useMindmapStore, useUIStore } from "@/stores";
 import { useReactFlow } from "@xyflow/react";
 import {
   ContextMenuItem,
   GROUPS,
   type ActionId,
 } from "./NodeContextMenuItems";
+import { ARCHIVE_SWATCHES } from "@/lib/nodeHelpers";
 import { X, Trash2 } from "lucide-react";
 
 export function NodeContextMenu() {
   const ctx = useUIStore((s) => s.contextMenu);
   const closeContextMenu = useUIStore((s) => s.closeContextMenu);
+  const setRail = useUIStore((s) => s.setRail);
+  const setContextMenuItem = useUIStore((s) => s.setContextMenuItem);
   const nodes = useMindmapStore((s) => s.nodes);
+  const select = useMindmapStore((s) => s.select);
   const updateNode = useMindmapStore((s) => s.updateNode);
   const addNode = useMindmapStore((s) => s.addNode);
   const removeNode = useMindmapStore((s) => s.removeNode);
   const duplicateNode = useMindmapStore((s) => s.duplicateNode);
   const setCollapsed = useMindmapStore((s) => s.setCollapsed);
   const isolate = useMindmapStore((s) => s.isolate);
-  const setContextMenuItem = useUIStore((s) => s.setContextMenuItem);
   const reactFlow = useReactFlow();
 
   const [showColor, setShowColor] = useState(false);
@@ -34,20 +37,17 @@ export function NodeContextMenu() {
   const isRoot = node.parentId === null;
   const hasChildren = nodes.some((n) => n.parentId === node.id);
 
-  const COLORS = [
-    "#3B82F6",
-    "#2F9E6E",
-    "#F59E0B",
-    "#EF4444",
-    "#8B5CF6",
-    "#06B6D4",
-  ];
-
   const perform = (action: ActionId) => {
     switch (action) {
       case "edit":
       case "properties":
+        select(node.id);
+        setRail("properties");
+        closeContextMenu();
+        break;
       case "citations":
+        select(node.id);
+        setRail("citations");
         closeContextMenu();
         break;
       case "bold":
@@ -55,10 +55,10 @@ export function NodeContextMenu() {
         closeContextMenu();
         break;
       case "color":
-        setShowColor(true);
+        setShowColor((prev) => !prev);
         break;
       case "addChild":
-        addNew(node, node.id, "finding", "New finding");
+        addNew(node, node.id, "finding", "New clue");
         closeContextMenu();
         break;
       case "addSibling":
@@ -71,23 +71,36 @@ export function NodeContextMenu() {
         closeContextMenu();
         break;
       case "verify":
-        updateNode(node.id, { verificationStatus: "verified", confidence: 0.9 });
+        updateNode(node.id, {
+          verificationStatus: "verified",
+          confidence: 0.9,
+        });
         closeContextMenu();
         break;
       case "addContext":
-        setContextMenuItem(node.id);
+        useChatStore.getState().addContext({
+          id: `ctx-${node.id}`,
+          label: node.title,
+          kind: "node",
+          refId: node.id,
+        });
         closeContextMenu();
         break;
       case "toggleCollapse":
         setCollapsed(node.id, !node.collapsed);
         closeContextMenu();
         break;
-      case "zoomTo":
-        reactFlow.setCenter(0, 0, { zoom: 1.2, duration: 300 });
+      case "zoomTo": {
+        const rfNode = reactFlow.getNode(node.id);
+        const cx = rfNode?.position.x ?? 0;
+        const cy = rfNode?.position.y ?? 0;
+        reactFlow.setCenter(cx, cy, { zoom: 1.2, duration: 300 });
         closeContextMenu();
         break;
+      }
       case "isolate":
         isolate(node.id);
+        setContextMenuItem(node.id);
         closeContextMenu();
         break;
       case "delete":
@@ -100,8 +113,12 @@ export function NodeContextMenu() {
     }
   };
 
-  const addNew = (parent: (typeof nodes)[number], parentId: string | null, type: import("@/types").NodeType, title: string) => {
-    void parent;
+  const addNew = (
+    parent: (typeof nodes)[number],
+    parentId: string | null,
+    type: import("@/types").NodeType,
+    title: string,
+  ) => {
     const now = new Date().toISOString();
     addNode({
       id: `node-${Date.now().toString(36)}`,
@@ -123,21 +140,31 @@ export function NodeContextMenu() {
   const handleConfirmDelete = () => {
     if (isRoot) return;
     removeNode(node.id);
+    setConfirmDelete(false);
     closeContextMenu();
   };
 
+  const safeTop =
+    typeof window !== "undefined"
+      ? Math.max(8, Math.min(ctx.y, window.innerHeight - 430))
+      : ctx.y;
+  const safeLeft =
+    typeof window !== "undefined"
+      ? Math.max(8, Math.min(ctx.x, window.innerWidth - 250))
+      : ctx.x;
+
   return (
     <div
-      className="fixed z-50 min-w-[220px] rounded-lg border border-line bg-overlay p-1 shadow-xl"
+      className="fixed z-50 min-w-[228px] rounded-lg border border-line bg-overlay p-1 shadow-xl"
       style={{
-        top: Math.min(ctx.y, window.innerHeight - 360),
-        left: Math.min(ctx.x, window.innerWidth - 240),
+        top: safeTop,
+        left: safeLeft,
       }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       {GROUPS.map((group) => (
         <div key={group.label} className="mb-0.5">
-          <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-secondary/60">
+          <div className="px-2 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-muted">
             {group.label}
           </div>
           {group.actions.map((action) => {
@@ -149,11 +176,11 @@ export function NodeContextMenu() {
               <ContextMenuItem
                 key={action}
                 action={action}
-                disabled={!!disabled}
+                disabled={Boolean(disabled)}
                 onClick={() => perform(action)}
                 showColor={showColor}
                 setShowColor={setShowColor}
-                colors={COLORS}
+                colors={[...ARCHIVE_SWATCHES]}
                 onPickColor={(color) => {
                   updateNode(node.id, {
                     color: color === "clear" ? undefined : color,
@@ -169,15 +196,19 @@ export function NodeContextMenu() {
 
       {confirmDelete && !isRoot && hasChildren && (
         <div className="mt-1 border-t border-line px-2 py-2 text-[12px] text-secondary">
-          <div className="mb-2">This node has children. Delete the whole subtree?</div>
+          <div className="mb-2">
+            This node has children. Delete the whole subtree?
+          </div>
           <div className="flex gap-2">
             <button
+              type="button"
               onClick={handleConfirmDelete}
-              className="flex items-center gap-1 rounded bg-red-500/20 px-2 py-1 text-red-300 hover:bg-red-500/30"
+              className="flex items-center gap-1 rounded bg-disputed/20 px-2 py-1 text-disputed hover:bg-disputed/30"
             >
               <Trash2 size={12} /> Delete
             </button>
             <button
+              type="button"
               onClick={() => setConfirmDelete(false)}
               className="flex items-center gap-1 rounded bg-line/30 px-2 py-1 text-secondary hover:bg-line/40"
             >

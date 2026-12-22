@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useMindmapStore, useUIStore } from "@/stores";
+import { useChatStore, useMindmapStore, useUIStore } from "@/stores";
 import { isTypingTarget } from "@/lib/shortcuts";
 import { canvasRef } from "@/components/canvas/ResearchCanvas";
 
@@ -9,7 +9,7 @@ import { canvasRef } from "@/components/canvas/ResearchCanvas";
  * Global keyboard shortcuts. Disabled while typing in an input/textarea.
  * Handles: Esc (close menu / exit isolation / deselect), undo/redo, and the
  * node actions from the context menu (add child, add sibling, duplicate,
- * delete, toggle collapse, zoom, isolate, bold).
+ * delete, toggle collapse, zoom, isolate, bold, edit, cross-examine, case notes).
  */
 export function useKeyboardShortcuts() {
   useEffect(() => {
@@ -31,7 +31,7 @@ export function useKeyboardShortcuts() {
           ui.closeContextMenu();
           return;
         }
-        if (ui.isolatedNodeId) {
+        if (ui.isolatedNodeId || mind.isolatedNodeId) {
           useMindmapStore.getState().isolate(null);
           useUIStore.getState().setContextMenuItem(null);
           return;
@@ -60,25 +60,24 @@ export function useKeyboardShortcuts() {
 
       const addChild = () => {
         const target = selectedId ?? "root";
+        const parentNode = index.get(target);
         const now = new Date().toISOString();
         const siblings = mind.nodes.filter((n) => n.parentId === target);
-        useMindmapStore
-          .getState()
-          .addNode({
-            id: `node-${Date.now().toString(36)}`,
-            projectId: target,
-            parentId: target,
-            order: siblings.length,
-            type: "finding",
-            title: "New finding",
-            evidence: [],
-            citationIds: [],
-            confidence: 0.5,
-            verificationStatus: "unverified",
-            collapsed: false,
-            createdAt: now,
-            updatedAt: now,
-          });
+        useMindmapStore.getState().addNode({
+          id: `node-${Date.now().toString(36)}`,
+          projectId: parentNode?.projectId ?? mind.projectId,
+          parentId: target,
+          order: siblings.length,
+          type: "finding",
+          title: "New clue",
+          evidence: [],
+          citationIds: [],
+          confidence: 0.5,
+          verificationStatus: "unverified",
+          collapsed: false,
+          createdAt: now,
+          updatedAt: now,
+        });
       };
 
       const addSibling = () => {
@@ -90,7 +89,7 @@ export function useKeyboardShortcuts() {
         useMindmapStore.getState().addNode({
           id: `node-${Date.now().toString(36)}`,
           projectId: parent.projectId,
-          parentId: parent.parentId ?? undefined,
+          parentId: parent.parentId ?? null,
           order: siblings.length,
           type: parent.type,
           title: `New ${parent.type}`,
@@ -112,6 +111,37 @@ export function useKeyboardShortcuts() {
       };
 
       switch (e.key) {
+        case "F2":
+          if (selectedId) {
+            e.preventDefault();
+            useUIStore.getState().setRail("properties");
+          }
+          break;
+        case "F3":
+          if (selectedId) {
+            e.preventDefault();
+            useMindmapStore
+              .getState()
+              .updateNode(selectedId, {
+                verificationStatus: "verified",
+                confidence: 0.9,
+              });
+          }
+          break;
+        case "a":
+        case "A":
+          if (!e.ctrlKey && !e.metaKey && selectedId) {
+            const n = index.get(selectedId);
+            if (n) {
+              useChatStore.getState().addContext({
+                id: `ctx-${n.id}`,
+                label: n.title,
+                kind: "node",
+                refId: n.id,
+              });
+            }
+          }
+          break;
         case "Tab":
           e.preventDefault();
           addChild();
@@ -121,7 +151,9 @@ export function useKeyboardShortcuts() {
           break;
         case "d":
         case "D":
-          if (selectedId) useMindmapStore.getState().duplicateNode(selectedId);
+          if (!e.ctrlKey && !e.metaKey && selectedId) {
+            useMindmapStore.getState().duplicateNode(selectedId);
+          }
           break;
         case "Delete":
         case "Backspace":
@@ -136,15 +168,18 @@ export function useKeyboardShortcuts() {
           }
           break;
         case "z":
+        case "Z":
           if (!e.ctrlKey && !e.metaKey) canvasRef.current?.fit();
           break;
         case "i":
-          if (selectedId) {
+        case "I":
+          if (!e.ctrlKey && !e.metaKey && selectedId) {
             useMindmapStore.getState().isolate(selectedId);
             useUIStore.getState().setContextMenuItem(selectedId);
           }
           break;
         case "b":
+        case "B":
           if ((e.ctrlKey || e.metaKey) && selectedId) {
             e.preventDefault();
             const n = index.get(selectedId);

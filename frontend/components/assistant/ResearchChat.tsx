@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Paperclip,
-  ChevronDown,
-  Sparkles,
+  ChevronRight,
+  Fingerprint,
   CircleCheck,
   Circle,
   Send,
@@ -18,12 +18,17 @@ import type { ExecutionMode, ModelId } from "@/types";
 import { cn } from "@/lib/cn";
 
 const SUGGESTIONS = [
-  "Expand this branch",
-  "Find academic sources",
-  "Verify this claim",
-  "Compare findings",
-  "Find contradictory evidence",
+  "Follow this lead",
+  "Find expert witnesses",
+  "Cross-examine this claim",
+  "Compare clues",
+  "Find conflicting testimony",
 ];
+
+function formatToolTitle(title: string): string {
+  if (title === "Applying mindmap edits") return "Updating the case board";
+  return title;
+}
 
 export function ResearchChat() {
   const messages = useChatStore((s) => s.messages);
@@ -70,13 +75,6 @@ export function ResearchChat() {
     }
   };
 
-  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      send();
-    }
-  };
-
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <MessageList
@@ -113,11 +111,11 @@ function MessageList({
     <>
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-3 py-3">
         {messages.length === 0 ? (
-          <div className="mt-6 text-center text-[12px] text-secondary">
-            <Sparkles size={18} className="mx-auto mb-2 text-accent" />
-            Ask the assistant to expand a branch, find academic sources, or
-            verify a claim. Replies are marked
-            <span className="font-medium text-secondary"> Mock response</span>.
+          <div className="mt-6 px-3 text-center text-[12px] leading-relaxed text-secondary">
+            <Fingerprint size={18} className="mx-auto mb-2 text-accent" />
+            Brief your partner: follow a lead, find expert witnesses, or
+            cross-examine a claim. Replies are marked{" "}
+            <span className="font-medium text-primary">Mock response</span>.
           </div>
         ) : (
           <div className="space-y-3">
@@ -125,35 +123,39 @@ function MessageList({
               m.role === "user" ? (
                 <div
                   key={m.id}
-                  className="ml-8 rounded-lg bg-line/30 px-3 py-2 text-[13px] text-primary"
+                  className="ml-8 rounded-lg border border-line/70 bg-overlay px-3 py-2 text-[13px] text-primary"
                 >
                   {m.content}
                 </div>
               ) : (
                 <div key={m.id} className="space-y-1.5">
                   {m.mock && (
-                    <div className="flex items-center gap-1 text-[10px] font-medium text-secondary/70">
-                      <CircleCheck size={11} /> Mock response
+                    <div className="flex items-center gap-1 font-mono text-[10px] font-bold text-muted">
+                      <CircleCheck size={11} className="text-accent" /> Mock response
                     </div>
                   )}
                   <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-primary/90">
                     {m.content}
                   </p>
                   {m.toolActivity && (
-                    <div className="mt-1.5 rounded-md border border-line bg-canvas/40 px-2.5 py-1.5 text-[11px]">
+                    <div className="mt-1.5 rounded-md border border-line bg-overlay/70 px-2.5 py-1.5 text-[11px]">
                       <div className="flex items-center gap-1.5 text-secondary">
                         <Circle
-                          size={11}
+                          size={10}
                           className={
                             m.toolActivity.status === "done"
-                              ? "text-evidence"
-                              : "text-accent"
+                              ? "fill-verified text-verified"
+                              : m.toolActivity.status === "error"
+                                ? "fill-disputed text-disputed"
+                                : "fill-accent text-accent"
                           }
                         />
-                        {m.toolActivity.title}
+                        <span className="font-medium text-primary">
+                          {formatToolTitle(m.toolActivity.title)}
+                        </span>
                       </div>
                       {m.toolActivity.detail && (
-                        <div className="mt-0.5 pl-4 text-[10px] text-secondary/70">
+                        <div className="mt-0.5 pl-4 font-mono text-[10px] text-muted">
                           {m.toolActivity.detail}
                         </div>
                       )}
@@ -163,8 +165,8 @@ function MessageList({
               ),
             )}
             {busy && (
-              <div className="text-[12px] text-secondary/70">
-                Assistant is thinking…
+              <div className="font-mono text-[11px] text-muted">
+                Partner is reviewing the case…
               </div>
             )}
           </div>
@@ -172,17 +174,18 @@ function MessageList({
       </div>
 
       <div className="px-3 pb-2">
-        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-secondary/60">
-          Suggested follow-ups
+        <div className="mb-1 font-mono text-[10px] font-bold uppercase tracking-wider text-muted">
+          NEXT LEADS
         </div>
         <div className="space-y-0.5">
           {SUGGESTIONS.map((s) => (
             <button
               key={s}
+              type="button"
               onClick={() => setText(s)}
-              className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-[12px] text-secondary hover:bg-line/30 hover:text-primary"
+              className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-[12px] text-secondary transition-colors hover:bg-overlay hover:text-primary"
             >
-              <ChevronDown size={12} />
+              <ChevronRight size={12} className="text-muted" />
               {s}
             </button>
           ))}
@@ -228,7 +231,7 @@ function Composer({
         </div>
       )}
 
-      <div className="rounded-lg border border-line bg-canvas/40">
+      <div className="rounded-lg border border-line bg-overlay">
         <textarea
           rows={2}
           value={text}
@@ -239,10 +242,10 @@ function Composer({
               send();
             }
           }}
-          placeholder="Ask the research agent…"
-          className="w-full resize-none bg-transparent px-3 py-2 text-[13px] text-primary placeholder:text-secondary/60 focus:outline-none"
+          placeholder="Brief your partner…"
+          className="w-full resize-none bg-transparent px-3 py-2 text-[13px] text-primary placeholder:text-muted focus:outline-none"
         />
-        <div className="flex items-center gap-2 border-t border-line/60 px-2 py-1.5">
+        <div className="flex items-center gap-1.5 border-t border-line/70 px-2 py-1.5">
           <button
             type="button"
             onClick={() => {
@@ -257,23 +260,29 @@ function Composer({
                   });
               }
             }}
-            className="flex items-center gap-1 rounded-md border border-dashed border-line px-2 py-1 text-[11px] text-secondary hover:bg-line/20"
+            title={
+              selectedNodeId
+                ? "Pin selected lead to Case Notes"
+                : "Select a node first to pin to Case Notes"
+            }
+            className="flex items-center gap-1 rounded-md border border-dashed border-line px-2 py-1 text-[11px] text-secondary transition-colors hover:border-accent/50 hover:bg-line/30 hover:text-primary"
           >
-            <Paperclip size={11} /> Context
+            <Paperclip size={11} /> Case Notes
           </button>
           <ExecutionModeSelector value={executionMode} />
           <ModelSelector value={model} />
           <div className="flex-1" />
           <button
+            type="button"
             onClick={send}
             disabled={busy || !text.trim()}
             className={cn(
-              "flex h-7 w-7 items-center justify-center rounded-md",
+              "flex h-7 w-7 items-center justify-center rounded-md transition-colors",
               busy || !text.trim()
-                ? "text-secondary/50"
-                : "bg-accent text-white hover:bg-accent/80",
+                ? "text-muted/60"
+                : "bg-accent text-canvas hover:bg-accent/85",
             )}
-            aria-label="Send"
+            aria-label="Send brief"
           >
             <Send size={13} />
           </button>
@@ -291,16 +300,16 @@ function ContextChip({
   onRemove: () => void;
 }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-md bg-accent/15 px-2 py-1 text-[11px] text-accent">
+    <span className="inline-flex items-center gap-1 rounded-sm border-l-2 border-accent bg-accent/[0.12] px-2 py-1 text-[11px] text-accent">
       {item.label}
       <button
+        type="button"
         onClick={onRemove}
         className="text-accent/70 hover:text-accent"
-        aria-label="Remove context"
+        aria-label="Remove from Case Notes"
       >
         <X size={11} />
       </button>
     </span>
   );
 }
-
