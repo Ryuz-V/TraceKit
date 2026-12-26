@@ -1,5 +1,6 @@
 import type {
   AgentContextItem,
+  ChatAttachment,
   Citation,
   ExecutionMode,
   Message,
@@ -29,6 +30,7 @@ export interface ResearchService {
     conversationId: string;
     text: string;
     context: AgentContextItem[];
+    attachments?: ChatAttachment[];
     executionMode: ExecutionMode;
     model: ModelId;
   }): Promise<{ user: Message; assistant: Message }>;

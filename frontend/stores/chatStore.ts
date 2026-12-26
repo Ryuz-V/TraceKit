@@ -8,6 +8,9 @@ import type {
 } from "@/types";
 
 export interface ChatStore {
+  activeProjectId: string | null;
+  activeConversationId: string | null;
+  messagesByProject: Record<string, Message[]>;
   messages: Message[];
   busy: boolean;
   executionMode: ExecutionMode;
@@ -15,6 +18,8 @@ export interface ChatStore {
   context: AgentContextItem[];
   toolActivities: Array<{ id: string; title: string; status: ToolStatus }>;
 
+  hydrateMessages: (messagesByProject: Record<string, Message[]>) => void;
+  setActiveProjectChat: (projectId: string | null) => void;
   setMode: (mode: ExecutionMode) => void;
   setModel: (model: ModelId) => void;
   appendUser: (msg: Message) => void;
@@ -22,10 +27,16 @@ export interface ChatStore {
   setBusy: (b: boolean) => void;
   addContext: (item: AgentContextItem) => void;
   removeContext: (id: string) => void;
-  updateToolActivity: (id: string, patch: Partial<{ title: string; status: ToolStatus }>) => void;
+  updateToolActivity: (
+    id: string,
+    patch: Partial<{ title: string; status: ToolStatus }>,
+  ) => void;
 }
 
 export const useChatStore = create<ChatStore>((set) => ({
+  activeProjectId: null,
+  activeConversationId: null,
+  messagesByProject: {},
   messages: [],
   busy: false,
   executionMode: "hybrid",
@@ -33,10 +44,63 @@ export const useChatStore = create<ChatStore>((set) => ({
   context: [],
   toolActivities: [],
 
+  hydrateMessages: (messagesByProject) =>
+    set((s) => ({
+      messagesByProject,
+      messages: s.activeProjectId
+        ? (messagesByProject[s.activeProjectId] ?? [])
+        : [],
+    })),
+
+  setActiveProjectChat: (projectId) =>
+    set((s) => {
+      if (!projectId) {
+        return {
+          activeProjectId: null,
+          activeConversationId: null,
+          messages: [],
+          context: [],
+          busy: false,
+        };
+      }
+      const existing = s.messagesByProject[projectId] ?? [];
+      return {
+        activeProjectId: projectId,
+        activeConversationId: `conv-${projectId}`,
+        messagesByProject: {
+          ...s.messagesByProject,
+          [projectId]: existing,
+        },
+        messages: existing,
+        context: [],
+        busy: false,
+      };
+    }),
+
   setMode: (executionMode) => set({ executionMode }),
   setModel: (model) => set({ model }),
-  appendUser: (msg) => set((s) => ({ messages: [...s.messages, msg] })),
-  appendAssistant: (msg) => set((s) => ({ messages: [...s.messages, msg] })),
+  appendUser: (msg) =>
+    set((s) => {
+      const next = [...s.messages, msg];
+      const pid = s.activeProjectId;
+      return {
+        messages: next,
+        messagesByProject: pid
+          ? { ...s.messagesByProject, [pid]: next }
+          : s.messagesByProject,
+      };
+    }),
+  appendAssistant: (msg) =>
+    set((s) => {
+      const next = [...s.messages, msg];
+      const pid = s.activeProjectId;
+      return {
+        messages: next,
+        messagesByProject: pid
+          ? { ...s.messagesByProject, [pid]: next }
+          : s.messagesByProject,
+      };
+    }),
   setBusy: (busy) => set({ busy }),
   addContext: (item) =>
     set((s) => ({

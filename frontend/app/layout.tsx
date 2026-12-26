@@ -10,7 +10,7 @@ const courierPrime = Courier_Prime({
 });
 
 export const metadata: Metadata = {
-  title: "TraceKit — Research Intelligence",
+  title: "TraceKit",
   description:
     "An AI-powered research investigation workspace centered on an interactive case mindmap.",
 };

@@ -9,12 +9,12 @@ import {
   Circle,
   Send,
   X,
+  FileText,
+  Image as ImageIcon,
 } from "lucide-react";
 import { useChatStore, useMindmapStore } from "@/stores";
 import { researchService } from "@/services/apiResearchService";
-import { ExecutionModeSelector } from "./ExecutionModeSelector";
-import { ModelSelector } from "./ModelSelector";
-import type { ExecutionMode, ModelId } from "@/types";
+import type { ChatAttachment, Message } from "@/types";
 import { cn } from "@/lib/cn";
 
 const SUGGESTIONS = [
@@ -25,9 +25,91 @@ const SUGGESTIONS = [
   "Find conflicting testimony",
 ];
 
+const TEXT_FILE_EXTENSIONS = new Set([
+  "txt",
+  "md",
+  "csv",
+  "tsv",
+  "json",
+  "yaml",
+  "yml",
+  "xml",
+  "html",
+  "css",
+  "js",
+  "jsx",
+  "ts",
+  "tsx",
+  "py",
+  "java",
+  "go",
+  "rs",
+  "sql",
+  "log",
+  "env",
+]);
+
+const MAX_TEXT_CHARS = 20_000;
+
 function formatToolTitle(title: string): string {
   if (title === "Applying mindmap edits") return "Updating the case board";
   return title;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function isTextFile(file: File): boolean {
+  if (file.type.startsWith("text/")) return true;
+  if (
+    file.type === "application/json" ||
+    file.type === "application/xml" ||
+    file.type === "application/javascript"
+  ) {
+    return true;
+  }
+  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+  return TEXT_FILE_EXTENSIONS.has(ext);
+}
+
+async function readFileAsAttachment(file: File): Promise<ChatAttachment> {
+  const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const isImage = file.type.startsWith("image/");
+
+  if (isImage) {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ""));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+    return {
+      id,
+      name: file.name,
+      mimeType: file.type || "image/png",
+      size: file.size,
+      kind: "image",
+      dataUrl,
+    };
+  }
+
+  let textContent: string | undefined;
+  if (isTextFile(file)) {
+    const raw = await file.text();
+    textContent = raw.slice(0, MAX_TEXT_CHARS);
+  }
+
+  return {
+    id,
+    name: file.name,
+    mimeType: file.type || "application/octet-stream",
+    size: file.size,
+    kind: "file",
+    textContent,
+  };
 }
 
 export function ResearchChat() {
@@ -36,8 +118,10 @@ export function ResearchChat() {
   const context = useChatStore((s) => s.context);
   const executionMode = useChatStore((s) => s.executionMode);
   const model = useChatStore((s) => s.model);
+  const conversationId = useChatStore((s) => s.activeConversationId);
   const projectId = useMindmapStore((s) => s.projectId);
   const [text, setText] = useState("");
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -47,25 +131,47 @@ export function ResearchChat() {
     });
   }, [messages]);
 
+  const handleAddFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    const parsed = await Promise.all(list.map(readFileAsAttachment));
+    setAttachments((prev) => [...prev, ...parsed]);
+  };
+
+  const handleRemoveAttachment = (id: string) => {
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
+  };
+
   const send = async () => {
     const trimmed = text.trim();
-    if (!trimmed || busy) return;
-    const userMsg = {
+    if ((!trimmed && attachments.length === 0) || busy || !projectId || !conversationId) {
+      return;
+    }
+
+    const outgoingAttachments = attachments;
+    const outgoingText =
+      trimmed ||
+      `Analyze the attached ${outgoingAttachments.length === 1 ? "file" : "files"}.`;
+
+    const userMsg: Message = {
       id: `msg-u-${Date.now()}`,
-      role: "user" as const,
+      role: "user",
       content: trimmed,
+      attachments: outgoingAttachments.length > 0 ? outgoingAttachments : undefined,
       createdAt: new Date().toISOString(),
     };
     const st = useChatStore.getState();
     st.appendUser(userMsg);
     st.setBusy(true);
     setText("");
+    setAttachments([]);
     try {
       const { assistant } = await researchService.sendChat({
         projectId,
-        conversationId: "conv-1",
-        text: trimmed,
+        conversationId,
+        text: outgoingText,
         context,
+        attachments: outgoingAttachments,
         executionMode,
         model,
       });
@@ -93,6 +199,7 @@ export function ResearchChat() {
       <MessageList
         messages={messages}
         busy={busy}
+        hasProject={Boolean(projectId)}
         scrollRef={scrollRef}
         setText={setText}
       />
@@ -100,10 +207,11 @@ export function ResearchChat() {
         text={text}
         setText={setText}
         send={send}
-        busy={busy}
+        busy={busy || !projectId}
         context={context}
-        executionMode={executionMode}
-        model={model}
+        attachments={attachments}
+        onAddFiles={handleAddFiles}
+        onRemoveAttachment={handleRemoveAttachment}
       />
     </div>
   );
@@ -112,11 +220,13 @@ export function ResearchChat() {
 function MessageList({
   messages,
   busy,
+  hasProject,
   scrollRef,
   setText,
 }: {
-  messages: import("@/types").Message[];
+  messages: Message[];
   busy: boolean;
+  hasProject: boolean;
   scrollRef: React.RefObject<HTMLDivElement>;
   setText: (v: string) => void;
 }) {
@@ -126,9 +236,9 @@ function MessageList({
         {messages.length === 0 ? (
           <div className="mt-6 px-3 text-center text-[12px] leading-relaxed text-secondary">
             <Fingerprint size={18} className="mx-auto mb-2 text-accent" />
-            Brief your partner: follow a lead, find expert witnesses, or
-            cross-examine a claim. Replies are marked{" "}
-            <span className="font-medium text-primary">Mock response</span>.
+            {hasProject
+              ? "Brief your partner: ask a research question, follow a lead, or cross-examine a claim."
+              : "Create a project first with + New Research to start a conversation."}
           </div>
         ) : (
           <div className="space-y-3">
@@ -136,9 +246,38 @@ function MessageList({
               m.role === "user" ? (
                 <div
                   key={m.id}
-                  className="ml-8 rounded-lg border border-line/70 bg-overlay px-3 py-2 text-[13px] text-primary"
+                  className="ml-8 space-y-2 rounded-lg border border-line/70 bg-overlay px-3 py-2 text-[13px] text-primary"
                 >
-                  {m.content}
+                  {m.attachments && m.attachments.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {m.attachments.map((att) =>
+                        att.kind === "image" && att.dataUrl ? (
+                          <div
+                            key={att.id}
+                            className="overflow-hidden rounded border border-line bg-canvas"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={att.dataUrl}
+                              alt={att.name}
+                              className="h-16 w-16 object-cover"
+                            />
+                          </div>
+                        ) : (
+                          <span
+                            key={att.id}
+                            className="inline-flex items-center gap-1 rounded border border-line bg-canvas/70 px-2 py-1 text-[11px] text-secondary"
+                          >
+                            <FileText size={11} className="text-accent" />
+                            <span className="max-w-[160px] truncate">
+                              {att.name}
+                            </span>
+                          </span>
+                        ),
+                      )}
+                    </div>
+                  )}
+                  {m.content && <div>{m.content}</div>}
                 </div>
               ) : (
                 <div key={m.id} className="space-y-1.5">
@@ -214,25 +353,27 @@ function Composer({
   send,
   busy,
   context,
-  executionMode,
-  model,
+  attachments,
+  onAddFiles,
+  onRemoveAttachment,
 }: {
   text: string;
   setText: (v: string) => void;
   send: () => void;
   busy: boolean;
   context: import("@/types").AgentContextItem[];
-  executionMode: ExecutionMode;
-  model: ModelId;
+  attachments: ChatAttachment[];
+  onAddFiles: (files: FileList | File[]) => void;
+  onRemoveAttachment: (id: string) => void;
 }) {
-  const addContext = useChatStore((s) => s.addContext);
   const removeContext = useChatStore((s) => s.removeContext);
-  const nodes = useMindmapStore((s) => s.nodes);
-  const selectedNodeId = useMindmapStore((s) => s.selectedNodeId);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const canSend = !busy && (Boolean(text.trim()) || attachments.length > 0);
 
   return (
     <div className="border-t border-line p-3">
-      {context.length > 0 && (
+      {(context.length > 0 || attachments.length > 0) && (
         <div className="mb-2 flex flex-wrap gap-1.5">
           {context.map((c) => (
             <ContextChip
@@ -241,14 +382,42 @@ function Composer({
               onRemove={() => removeContext(c.id)}
             />
           ))}
+          {attachments.map((att) => (
+            <AttachmentChip
+              key={att.id}
+              attachment={att}
+              onRemove={() => onRemoveAttachment(att.id)}
+            />
+          ))}
         </div>
       )}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept="image/*,.txt,.md,.csv,.tsv,.json,.pdf,.doc,.docx,.py,.ts,.tsx,.js,.jsx,.html,.css,.xml,.yaml,.yml,.log"
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files) {
+            void onAddFiles(e.target.files);
+          }
+          e.target.value = "";
+        }}
+      />
 
       <div className="rounded-lg border border-line bg-overlay">
         <textarea
           rows={2}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            const pastedFiles = Array.from(e.clipboardData.files);
+            if (pastedFiles.length > 0) {
+              e.preventDefault();
+              void onAddFiles(pastedFiles);
+            }
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -261,37 +430,21 @@ function Composer({
         <div className="flex items-center gap-1.5 border-t border-line/70 px-2 py-1.5">
           <button
             type="button"
-            onClick={() => {
-              if (selectedNodeId) {
-                const n = nodes.find((x) => x.id === selectedNodeId);
-                if (n)
-                  addContext({
-                    id: `ctx-${n.id}`,
-                    label: n.title,
-                    kind: "node",
-                    refId: n.id,
-                  });
-              }
-            }}
-            title={
-              selectedNodeId
-                ? "Pin selected lead to Case Notes"
-                : "Select a node first to pin to Case Notes"
-            }
-            className="flex items-center gap-1 rounded-md border border-dashed border-line px-2 py-1 text-[11px] text-secondary transition-colors hover:border-accent/50 hover:bg-line/30 hover:text-primary"
+            disabled={busy}
+            onClick={() => fileInputRef.current?.click()}
+            title="Attach images or files"
+            className="flex items-center gap-1.5 rounded-md border border-dashed border-line px-2 py-1 text-[11px] text-secondary transition-colors hover:border-accent/50 hover:bg-line/30 hover:text-primary disabled:opacity-40"
           >
-            <Paperclip size={11} /> Case Notes
+            <Paperclip size={11} /> Add image or files
           </button>
-          <ExecutionModeSelector value={executionMode} />
-          <ModelSelector value={model} />
           <div className="flex-1" />
           <button
             type="button"
             onClick={send}
-            disabled={busy || !text.trim()}
+            disabled={!canSend}
             className={cn(
               "flex h-7 w-7 items-center justify-center rounded-md transition-colors",
-              busy || !text.trim()
+              !canSend
                 ? "text-muted/60"
                 : "bg-accent text-canvas hover:bg-accent/85",
             )}
@@ -319,7 +472,44 @@ function ContextChip({
         type="button"
         onClick={onRemove}
         className="text-accent/70 hover:text-accent"
-        aria-label="Remove from Case Notes"
+        aria-label="Remove from context"
+      >
+        <X size={11} />
+      </button>
+    </span>
+  );
+}
+
+function AttachmentChip({
+  attachment,
+  onRemove,
+}: {
+  attachment: ChatAttachment;
+  onRemove: () => void;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-overlay px-2 py-1 text-[11px] text-primary">
+      {attachment.kind === "image" && attachment.dataUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={attachment.dataUrl}
+          alt={attachment.name}
+          className="h-4 w-4 rounded-sm object-cover"
+        />
+      ) : attachment.kind === "image" ? (
+        <ImageIcon size={12} className="text-accent" />
+      ) : (
+        <FileText size={12} className="text-accent" />
+      )}
+      <span className="max-w-[140px] truncate">{attachment.name}</span>
+      <span className="text-[10px] text-muted">
+        {formatFileSize(attachment.size)}
+      </span>
+      <button
+        type="button"
+        onClick={onRemove}
+        className="text-muted hover:text-primary"
+        aria-label={`Remove ${attachment.name}`}
       >
         <X size={11} />
       </button>

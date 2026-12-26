@@ -30,6 +30,7 @@ export interface MindmapStore {
   setCollapsed: (id: string, collapsed: boolean) => void;
   setNodePosition: (id: string, pos: { x: number; y: number } | undefined) => void;
   clearAllPositions: () => void;
+  markSaved: () => void;
 }
 
 function subtreeIds(nodes: ResearchNode[], id: string): Set<string> {
@@ -156,6 +157,7 @@ const useMindmapInternal = (
         nodes: s.nodes.map((n) => ({ ...n, position: undefined })),
         dirty: true,
       })),
+    markSaved: () => set({ dirty: false }),
   });
 
 export const useMindmapStore = create<MindmapStore>()(

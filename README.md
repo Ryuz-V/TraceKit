@@ -1,86 +1,156 @@
 # TraceKit — Research Intelligence Agent
 
-Workspace riset berbasis AI. Kamu kasih pertanyaan riset, agent menyusun rencana, mencari sumber (web, paper akademik, dokumen upload), mengekstrak bukti, membandingkan sumber, lalu menghasilkan laporan yang **setiap klaimnya bisa ditelusuri ke sumbernya** (citation tracking). Hasil riset ditampilkan sebagai **mindmap interaktif**.
+Workspace riset berbasis AI dengan kanvas mindmap interaktif, orkestrasi **LangGraph**, inferensi **Ollama** (lokal maupun cloud), pencarian web opsional **Tavily**, dan observabilitas penuh melalui **Sentry Agent Tracing**.
 
 Prinsip produknya: riset harus *traceable, evidence-based, configurable, dan inspectable*.
+
+---
 
 ## Status
 
 | Bagian | Status |
 |---|---|
-| Frontend (Next.js) — Milestone 1 | ✅ Jalan, pakai **data mock** |
-| Backend (FastAPI + LangGraph + Tavily + LLM) | ⏳ Belum dibuat |
-| Database (PostgreSQL/Supabase), auth, Sentry | ⏳ Belum dibuat |
+| Frontend (Next.js 14 + `@xyflow/react`) | ✅ Jalan (buat project, simpan otomatis ke `localStorage`, chat + upload gambar/file) |
+| Backend (FastAPI + LangGraph + Ollama + Tavily) | ✅ Jalan (`POST /api/v1/chat`, `GET /health`) |
+| Observabilitas (Sentry Agent Tracing) | ✅ Terintegrasi (`sentry-sdk 3.x`, FastAPI, LangGraph, LangChain, HTTPX, custom spans & privacy scrubbing) |
+| Automated Tests (`pytest`) | ✅ Lulus (`tests/test_sentry_observability.py`) |
 
-Saat ini belum ada pemanggilan LLM atau pencarian sungguhan. Balasan chat di panel assistant selalu berlabel **Mock response**, dan semua data di `frontend/mocks/sample.ts` adalah contoh ilustratif, bukan fakta.
+---
 
-## Fitur yang sudah ada (frontend)
+## Arsitektur Singkat
 
-- Mindmap kanvas (`@xyflow/react`): root di tengah, cabang kiri-kanan, auto-layout, pan/zoom, drag, collapse/expand, minimap, isolation mode
-- Edit node: tambah child/sibling, duplikat, hapus (subtree), ubah warna/bold, **undo/redo** semua perubahan
-- Context menu klik kanan + keyboard shortcut (lihat [frontend/README.md](frontend/README.md#keyboard-shortcuts))
-- Pencarian node lewat kolom search di toolbar: membuka ancestor node lalu memfokuskannya (shortcut `Ctrl/⌘+K` belum dipasang)
-- Panel assistant: chat, context item untuk agent, pilihan execution mode (Autonomous / Human-Assisted / Hybrid) dan model
-- Panel properti node dan viewer sitasi
+```text
+Frontend (Next.js :3000)
+   └── POST /api/v1/chat ──▶ Backend FastAPI (:8000)
+                                └── LangGraph Workflow (research_intelligence_agent)
+                                     ├── Research Planning (research.plan)
+                                     ├── Source Retrieval (research.retrieve_sources)
+                                     │    ├── Tavily Search (gen_ai.execute_tool)
+                                     │    └── Source Processing (research.process_sources)
+                                     ├── Information Synthesis (research.synthesize)
+                                     │    └── Ollama LLM Call (gen_ai.chat)
+                                     └── Final Research Response (research.finalize)
+                                          │
+                                          └── Traces & Errors ──▶ Sentry
+```
+
+Detail lengkap mengenai struktur trace, span hierarchy, atribut, dan privasi ada di [docs/observability.md](docs/observability.md).
+
+---
 
 ## Instalasi
 
-**Prasyarat:** Node.js 18.17 atau lebih baru (dites dengan Node 24) dan npm.
+### Prasyarat
+- **Python 3.11+** (dites dengan Python 3.13)
+- **Node.js 18.17+** dan `npm`
+- **Ollama** lokal (`http://localhost:11434`) atau API key **Ollama Cloud** (`https://ollama.com`)
+
+### 1. Setup Backend Python
 
 ```bash
-git clone <url-repo-ini>
-cd TraceKit/frontend
+python -m venv .venv
+
+# Windows (Git Bash)
+./.venv/Scripts/pip.exe install -r requirements.txt
+
+# Windows (PowerShell)
+.\.venv\Scripts\pip.exe install -r requirements.txt
+```
+
+### 2. Setup Frontend Next.js
+
+```bash
+cd frontend
 npm install
+```
+
+---
+
+## Konfigurasi Environment (`.env`)
+
+Buat atau sesuaikan file `.env` di root repository (file `.env` sudah dikecualikan oleh `.gitignore`):
+
+```env
+# Ollama (default lokal)
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_MODEL=deepseek-r1:1.5b
+# Jika memakai Ollama Cloud:
+# OLLAMA_BASE_URL=https://ollama.com
+# OLLAMA_API_KEY=your_ollama_cloud_key
+# OLLAMA_MODEL=deepseek-v4.1-flash
+
+# Tavily Web Search (opsional)
+TAVILY_API_KEY=tvly-...
+TAVILY_TIMEOUT_SECONDS=15
+TAVILY_MAX_RETRIES=1
+
+# Sentry Agent Tracing
+SENTRY_DSN=https://<public_key>@<org>.ingest.sentry.io/<project_id>
+SENTRY_ENABLED=true
+SENTRY_ENVIRONMENT=development
+SENTRY_TRACES_SAMPLE_RATE=1.0
+# Default false demi privasi (tidak mengirim isi prompt/response/file mentah)
+SENTRY_CAPTURE_PROMPTS=false
+```
+
+Di `frontend/.env.local`:
+
+```env
+NEXT_PUBLIC_API_URL=http://localhost:8000
+```
+
+### Mengaktifkan & Menonaktifkan Sentry
+- **Aktifkan Sentry:** Isi `SENTRY_DSN` dengan DSN valid dari project Sentry kamu dan pastikan `SENTRY_ENABLED=true`.
+- **Nonaktifkan Sentry:** Set `SENTRY_ENABLED=false` atau kosongkan `SENTRY_DSN`. Aplikasi tetap berjalan normal tanpa mengirim telemetri.
+
+---
+
+## Cara Menjalankan
+
+### 1. Jalankan Backend FastAPI (Terminal 1)
+
+**Git Bash:**
+```bash
+PYTHONPATH=src ./.venv/Scripts/uvicorn.exe research_intelligence.api:app --reload --port 8000
+```
+
+**PowerShell:**
+```powershell
+$env:PYTHONPATH="src"
+.\.venv\Scripts\uvicorn.exe research_intelligence.api:app --reload --port 8000
+```
+
+Cek status backend dan Sentry di `http://localhost:8000/health`.
+
+### 2. Jalankan Frontend Next.js (Terminal 2)
+
+```bash
+cd frontend
 npm run dev
 ```
 
-Buka http://localhost:3000.
+Buka `http://localhost:3000`.
 
-### Script lain (jalankan dari `frontend/`)
+---
 
-| Perintah | Fungsi |
-|---|---|
-| `npm run dev` | Dev server dengan hot reload |
-| `npm run build` | Build production |
-| `npm run start` | Jalankan hasil build (`npm run build` dulu) |
-| `npm run lint` | ESLint |
-| `npm run typecheck` | Cek tipe TypeScript (`tsc --noEmit`) |
+## Menjalankan Pengujian
 
-Belum ada variabel environment yang dibutuhkan.
+```bash
+# Backend unit & integration tests (Sentry, LangGraph, Ollama, Tavily, FastAPI)
+./.venv/Scripts/python.exe -m pytest -v
 
-## Struktur repo
-
-```
-TraceKit/
-├── frontend/                                  # Aplikasi Next.js (satu-satunya kode yang ada)
-│   ├── app/                                   # Layout & halaman (App Router)
-│   ├── components/                            # shell, canvas, assistant, details, ui
-│   ├── stores/                                # Zustand: mindmap (undo/redo), ui, chat
-│   ├── services/                              # Interface ResearchService + MockResearchService
-│   ├── lib/                                   # Layout tree, shortcut, util
-│   ├── mocks/                                 # Data contoh
-│   └── types/                                 # Tipe TypeScript bersama
-├── Research_Intelligence_Agent_Spec_v0.1.md   # PRD + spesifikasi teknis lengkap
-├── implemantion.md                            # Brief implementasi frontend Milestone 1
-└── brainstrom.md                              # Catatan ide awal
+# Frontend TypeScript check
+cd frontend && npm run typecheck
 ```
 
-Komponen UI tidak pernah mengimpor data mock langsung: komponen → store → `ResearchService`. Untuk menyambungkan backend nanti, cukup buat implementasi baru dari interface di `frontend/services/researchService.ts`, tanpa mengubah komponen.
+---
 
-## Stack
+## Memeriksa Trace di Sentry
 
-**Sekarang:** Next.js 14 (App Router), React 18, TypeScript strict, Tailwind CSS, `@xyflow/react`, `d3-hierarchy`, Zustand + Zundo, Radix UI, lucide-react.
+Setelah mengirim satu atau beberapa pertanyaan riset melalui `http://localhost:3000` (atau `POST /api/v1/chat`), buka dashboard Sentry kamu:
 
-**Rencana:** Python + FastAPI, LangGraph (orkestrasi agent), Tavily (web search), LLM provider yang bisa diganti, PostgreSQL/Supabase, Sentry (agent tracing).
-
-## Roadmap singkat
-
-Detail di bagian 19 dari [spesifikasi](Research_Intelligence_Agent_Spec_v0.1.md).
-
-1. Fondasi: auth, database, sesi riset
-2. Alur end-to-end: plan → search → report, satu domain
-3. Model klaim/bukti dan validasi sitasi
-4. Tiga execution mode dan adaptive depth
-5. Sumber akademik (Crossref, Semantic Scholar, arXiv) dan upload dokumen
-6. Export Markdown/PDF dan riwayat riset
-7. Sentry tracing, keamanan, dan evaluasi
+1. **Insights → AI Agents → Overview:** Lihat total run, latensi (p50/p95), penggunaan token, dan tingkat error.
+2. **Insights → AI Agents → Models:** Bandingkan performa model Ollama (`llama3.2:1b`, `deepseek-r1:1.5b`, dll.) beserta `input_tokens` / `output_tokens`.
+3. **Insights → AI Agents → Tools:** Pantau eksekusi `tavily_search` (`ok`, `empty`, `skipped_no_api_key`, `timeout`, `error`) beserta latensi dan jumlah retry.
+4. **Trace / AI Spans Waterfall:** Klik salah satu trace `/api/v1/chat` untuk melihat hierarki lengkap dari `invoke_agent research_intelligence_agent` hingga `Research Planning`, `Source Retrieval`, `Information Synthesis` (`gen_ai.chat`), dan `Final Research Response`.
+5. **Issues:** Lihat exception yang tertangkap (tanpa duplikasi dan sudah disaring dari kredensial/data sensitif).
