@@ -1,20 +1,26 @@
-NASKAH VIDEO DEMO (sekitar 2 menit)
+NASKAH VIDEO DEMO (sekitar 2,5 menit)
 Rekam pakai Snipping Tool: Win + Shift + R. Tutup aplikasi lain dulu, RAM mepet.
 Jangan tampilkan file .env atau halaman Client Keys di video.
+Sebelum rekam: tanya satu hal dulu supaya model sudah siap. Jawaban AI butuh 10-30 detik, potong bagian menunggunya.
 
-1. TraceKit, http://localhost:3000 (30 detik)
-   Lakukan : New Research > isi nama > Create Project > tanya "What is distributed tracing?"
-   Ucapkan : "This is TraceKit, a research agent built with LangGraph. The model is Llama 3.2 1B, running locally with Ollama."
+1. TraceKit, http://localhost:3000 (40 detik)
+   Lakukan : lampirkan docs/observability.md > tanya "Which span operation is used for the final research response?" > Enter > klik EXHIBIT 1 > klik "All research"
+   Ucapkan : "This is TraceKit, a research agent built with LangGraph. The model is Llama 3.2 1B, running locally with Ollama. It searches my document first, and shows the evidence it used."
 
-2. Sentry > Dashboards > AI Agents > Overview (20 detik)
-   Ucapkan : "Every question becomes a trace in Sentry, with latency, model calls and token usage."
+2. Sentry > Dashboards > AI Agents > Overview (15 detik)
+   Ucapkan : "Every question becomes a trace in Sentry, with latency, model calls, tool calls and token usage."
 
-3. Trace SEBELUM: 593c86ac6a4d41f3b09597276ceaadd8 (30 detik)
-   Lakukan : buka waterfall, klik span http.client
-   Ucapkan : "The HTTP call to our local model took over two seconds. Even a request for a model that doesn't exist took two seconds, so it wasn't the model."
+3. Trace 6 menit: eee6817e8bad4665a63c8f208301dbf6 (30 detik)
+   Lakukan : buka waterfall, klik span chat llama3.2:1b, tunjukkan durasinya dan bahwa token-nya kosong
+   Ucapkan : "This answer never ended. The model kept writing for six minutes and blocked every other question. And the token count is blank, because usage is only reported when an answer finishes. We fixed it with a limit on the answer length."
 
-4. Trace SESUDAH: 93b3233bcad44f678050acb5cfa96f37 (20 detik)
-   Ucapkan : "The cause was the word localhost. After switching to 127.0.0.1, this call takes about 0.2 seconds, and the median run is about 22 percent faster."
+4. Token: 081503cbd77d4bc4892cd1e37475a704, lalu a3ac87ebb119411284906602add7c461 (30 detik)
+   Lakukan : klik span chat di masing-masing trace, tunjukkan input tokens
+   Ucapkan : "Same question, same document. Sending the whole file took 1,956 input tokens. Sending only the relevant parts took 933. In our small test, the answers were also more accurate."
 
-5. Trace 8a1a4837acc84bc4a18e421a72b333b2: klik span Tavily Search, tunjukkan tool.status (20 detik)
+5. Trace 593c86ac6a4d41f3b09597276ceaadd8, lalu 93b3233bcad44f678050acb5cfa96f37 (25 detik)
+   Lakukan : klik span http.client di masing-masing trace
+   Ucapkan : "This call lost two seconds every time. The cause was the word localhost. After switching to 127.0.0.1, it takes about 0.2 seconds."
+
+6. Trace a3ac87ebb119411284906602add7c461: klik span Tavily Search, tunjukkan tool.status (15 detik)
    Ucapkan : "This tool call looks successful, but the attribute shows it was skipped, because there was no API key. Tracing made that visible."

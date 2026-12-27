@@ -1,6 +1,6 @@
 # TraceKit — Research Intelligence Agent
 
-Workspace riset berbasis AI dengan kanvas mindmap interaktif, orkestrasi **LangGraph**, inferensi **Ollama** (lokal maupun cloud), pencarian web opsional **Tavily**, dan observabilitas penuh melalui **Sentry Agent Tracing**.
+Asisten riset berbasis AI: ketik pertanyaan, agent menjawab. Dibangun dengan orkestrasi **LangGraph**, inferensi **Ollama** (lokal maupun cloud), pencarian web opsional **Tavily**, dan observabilitas penuh melalui **Sentry Agent Tracing**.
 
 Prinsip produknya: riset harus *traceable, evidence-based, configurable, dan inspectable*.
 
@@ -10,7 +10,7 @@ Prinsip produknya: riset harus *traceable, evidence-based, configurable, dan ins
 
 | Bagian | Status |
 |---|---|
-| Frontend (Next.js 14 + `@xyflow/react`) | ✅ Jalan (buat project, simpan otomatis ke `localStorage`, chat + upload gambar/file) |
+| Frontend (Next.js 14) | ✅ Jalan (langsung tanya, riwayat otomatis di `localStorage`, chat + upload gambar/file). Kanvas mindmap sedang tidak ditampilkan; kodenya masih ada di `frontend/components/canvas` |
 | Backend (FastAPI + LangGraph + Ollama + Tavily) | ✅ Jalan (`POST /api/v1/chat`, `GET /health`) |
 | Observabilitas (Sentry Agent Tracing) | ✅ Terintegrasi (`sentry-sdk 3.x`, FastAPI, LangGraph, LangChain, HTTPX, custom spans & privacy scrubbing) |
 | Automated Tests (`pytest`) | ✅ Lulus (`tests/test_sentry_observability.py`) |
@@ -27,6 +27,8 @@ Frontend (Next.js :3000)
                                      ├── Source Retrieval (research.retrieve_sources)
                                      │    ├── Tavily Search (gen_ai.execute_tool)
                                      │    └── Source Processing (research.process_sources)
+                                     ├── Document Retrieval / RAG (research.retrieve_passages)
+                                     │    └── Ollama Embeddings (gen_ai.embeddings)
                                      ├── Information Synthesis (research.synthesize)
                                      │    └── Ollama LLM Call (gen_ai.chat)
                                      └── Final Research Response (research.finalize)
@@ -75,6 +77,8 @@ Buat atau sesuaikan file `.env` di root repository (file `.env` sudah dikecualik
 # 127.0.0.1, bukan localhost: di Windows localhost menambah ~2 detik per request
 OLLAMA_BASE_URL=http://127.0.0.1:11434
 OLLAMA_MODEL=deepseek-r1:1.5b
+# Model embedding untuk RAG; unduh dulu: ollama pull all-minilm
+OLLAMA_EMBED_MODEL=all-minilm
 # Jika memakai Ollama Cloud:
 # OLLAMA_BASE_URL=https://ollama.com
 # OLLAMA_API_KEY=your_ollama_cloud_key

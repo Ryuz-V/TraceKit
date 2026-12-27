@@ -1,11 +1,18 @@
+---
+title: My Agent Wrote for Six Minutes and Never Stopped. Its Token Count Was Blank.
+published: false
+tags: devchallenge, sentrychallenge, ai, python
+---
+
 *This is a submission for the [Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02)*
 
 ## What I Built
 
-**TraceKit** is a research assistant with a case-file style workspace. You create a project, ask a research question, and an agent plans, looks for sources, and writes an answer with a small language model running on your own laptop.
+**TraceKit** is a research assistant with a case-file style look. You type a research question, and an agent plans, looks for sources, and writes an answer with a small language model running on your own laptop.
 
-- **Harness:** LangGraph, with four steps: `plan_research` → `retrieve_sources` → `synthesize_answer` → `finalize_response`
+- **Harness:** LangGraph, with five steps: `plan_research` → `retrieve_sources` → `retrieve_passages` → `synthesize_answer` → `finalize_response`
 - **Model:** `llama3.2:1b` (open weights) served locally by Ollama, on CPU
+- **Document search (RAG):** attached text files are split into chunks, embedded with `all-minilm`, and only the 8 closest chunks go to the model. The answer card lists them as exhibits.
 - **Tool:** Tavily web search (optional, needs an API key)
 - **Backend / frontend:** FastAPI / Next.js
 
@@ -28,6 +35,8 @@ http.server            POST /api/v1/chat
     ├── research.retrieve_sources
     │   ├── gen_ai.execute_tool    Tavily Search
     │   └── research.process_sources
+    ├── research.retrieve_passages       (only when a document is attached)
+    │   └── gen_ai.embeddings      embeddings all-minilm
     ├── research.synthesize
     │   └── gen_ai.chat            chat llama3.2:1b
     │       └── http.client        POST /api/chat (Ollama)
@@ -38,25 +47,27 @@ The model span carries the model name and the token counts Ollama reports. Promp
 
 ## What the Traces Showed
 
-We asked three questions twice each, before and after the fix: 12 successful runs in total, one at a time, with the model already loaded.
-
 ### 1. How the agent performs
 
-- **Latency:** the median run took 6.8 s, and 6.2 s of that was the `gen_ai.chat` span. Planning and finalizing took about a millisecond.
-- **Tokens:** 131 to 135 input tokens and 78 to 92 output tokens per run.
-- **Cost:** no API cost, because the model runs locally. We record that as "not applicable" instead of inventing a number.
+For short questions without a document (6 runs, after the `localhost` fix below):
 
-### 2. What went wrong
+- **Latency:** the median run took 5.3 s, and 4.7 s of that was the `gen_ai.chat` span. Planning and finalizing took about a millisecond.
+- **Tokens:** 131 to 135 input tokens and 78 to 90 output tokens per run.
+- **Cost:** no API cost, because the model runs locally. We record that as "not applicable" instead of inventing a number. Wasted tokens cost us time instead of money.
+
+### 2. What went wrong, and how we fixed it
+
+**The answer that never ended.** While testing document questions, one request timed out on our side after 100 seconds, and then every later question hung too. The trace explained it: `research.synthesize` ran for **5 min 58 s** inside a 6 min 3 s request. The model was not stuck. It was still writing, past 4,500 tokens according to Ollama's log, for a question that normally takes 100 to 250. Our client had given up, but the backend had not, so the abandoned request kept the model busy until we killed the model process.
+
+The part that surprised us: that `gen_ai.chat` span has **no token count at all**. Ollama reports usage when an answer finishes, and this one never did. The most expensive call we ever made is blank in the token column. Only its duration gave it away.
+
+*Fix:* a hard limit of 1,024 output tokens, a mild repeat penalty, and a prompt that asks for short answers. We saw the runaway once, so we cannot prove which part caused it, but the limit now caps the damage. Asked again afterwards, with one attached document instead of three, the same question took 24 s of model time.
 
 **Two seconds lost on every model call.** Under `gen_ai.chat`, the `http.client` span to Ollama took about 2.2 s in every run. What gave it away was a failing request: we asked for a model that does not exist, Ollama had nothing to compute, and the HTTP span *still* took 2.0 s. So the time was not the model thinking.
 
 The cause was one word in our config: `localhost`. Ollama listens on `127.0.0.1` only. On our Windows machine, `localhost` cost about 2 seconds per new connection, which fits the client trying IPv6 (`::1`) first and then falling back.
 
-**One failure, two error events.** That same request also showed up twice. The original Ollama error was reported, and then the Starlette integration reported the `502` our API returned for it. Our existing test missed this because it mocked `capture_exception`, and integrations do not go through that mock.
-
-### 3. How we fixed it
-
-**Latency:** we changed `http://localhost:11434` to `http://127.0.0.1:11434`.
+*Fix:* we changed `http://localhost:11434` to `http://127.0.0.1:11434`.
 
 | Median of 6 runs, from Sentry | Before | After |
 |---|---|---|
@@ -64,23 +75,42 @@ The cause was one word in our config: `localhost`. Ollama listens on `127.0.0.1`
 | `gen_ai.chat` | 6,174 ms | 4,695 ms |
 | `gen_ai.invoke_agent` (whole run) | 6,807 ms | 5,334 ms |
 
-That is about 22% faster per question. Total output was nearly the same in both groups (510 and 509 tokens), so shorter answers do not explain it. It is a small sample from one laptop, so treat the exact percentage as a rough figure.
+That is about 22% faster per question. Total output was nearly the same in both groups (510 and 509 tokens), so shorter answers do not explain it.
 
-**Duplicate errors:** we set `failed_request_status_codes=set()` on `StarletteIntegration`, because our API already reports the original exception. We also added a test that counts the events that actually leave the SDK. It fails without the fix and passes with it.
+**One failure, two error events.** The failing request above also showed up twice: once as the original Ollama error, and once because the Starlette integration reported the `502` our API returned for it. Our existing test missed this because it mocked `capture_exception`, and integrations do not go through that mock.
+
+*Fix:* we set `failed_request_status_codes=set()` on `StarletteIntegration`, because our API already reports the original exception. We also added a test that counts the events that actually leave the SDK. It fails without the fix and passes with it.
+
+These are small samples from one laptop, so treat the exact numbers as rough.
 
 ## Traces and Screenshots
 
 [SCREENSHOT 1: Dashboards → AI Agents → Overview]
 
-[SCREENSHOT 2: trace waterfall BEFORE, http.client about 2.2 s]
+[SCREENSHOT 2: the six-minute trace, eee6817e8bad4665a63c8f208301dbf6]
 
-[SCREENSHOT 3: trace waterfall AFTER, http.client about 0.2 s]
+[SCREENSHOT 3: http.client about 2.2 s BEFORE, trace 593c86ac6a4d41f3b09597276ceaadd8, next to about 0.2 s AFTER, trace 93b3233bcad44f678050acb5cfa96f37]
 
-[SCREENSHOT 4: the ResponseError issue]
+[SCREENSHOT 4: input tokens, whole document 1,956 (trace 081503cbd77d4bc4892cd1e37475a704) next to RAG 933 (trace a3ac87ebb119411284906602add7c461)]
 
 ## Bonus
 
-**A tool call that looked fine but did nothing.** Every Tavily span finished with status `ok` in under a millisecond, far too fast for a web search. We had no Tavily key set, so the tool was skipped and the agent answered every question from the model's memory, with zero sources. For a research tool that matters, and the span status alone hid it.
+**Wasted tokens: more context gave a worse answer.** Before we added document search, the whole attached file went into the prompt. We asked three questions about a 7,300-character document, twice each way:
+
+| 6 runs each, `gen_ai.chat` | Whole document | RAG |
+|---|---|---|
+| Input tokens, all 6 runs | 11,744 | 5,488 (53% less) |
+| Output tokens, all 6 runs | 1,334 | 762 |
+| Median duration | 16.4 s | 11.0 s |
+| Right answers | 4 of 6 | 6 of 6 |
+
+The accuracy row is our own reading of the answers; Sentry does not grade them. With the whole document, the model twice named the wrong span for the final response, although the right one was in the text. With only the relevant chunks, it got it right both times.
+
+It was not a win everywhere. On that third question, RAG was slower in both rounds. The search step also adds 0.4 to 2.6 s, and the tokens it uses for embeddings are not in this table.
+
+**Conversations.** Every request carries a conversation id, so a follow-up lands next to its first question. In one two-question chat, the Conversations view shows 2,206 tokens and the two `tavily_search` calls. That is where we noticed the next problem.
+
+**A tool call that looked fine but did nothing.** Every Tavily span finished without an error in about a millisecond or less, far too fast for a web search. We had no Tavily key set, so the tool was skipped and the agent answered every question from the model's memory, with zero sources. For a research tool that matters, and the span status alone hid it.
 
 The attribute meant to explain this, `tool.status`, showed up in Sentry as `[Filtered]`. Our app sent `skipped_no_api_key`, and the value was filtered after it left the app, most likely because it contains "api_key". We renamed it to `skipped_not_configured`, and now it is readable and searchable.
 

@@ -27,6 +27,8 @@ http.server — /api/v1/chat (FastApiIntegration)
     ├── research.retrieve_sources — Source Retrieval
     │   ├── gen_ai.execute_tool — Tavily Search
     │   └── research.process_sources — Source Processing
+    ├── research.retrieve_passages — Document Retrieval (only with text attachments)
+    │   └── gen_ai.embeddings — embeddings <embed_model>
     ├── research.synthesize — Information Synthesis
     │   └── gen_ai.chat — chat <model_name> (LangchainIntegration + Ollama metadata enrichment)
     │       └── http.client — POST <ollama_base_url>/api/chat (HttpxIntegration)

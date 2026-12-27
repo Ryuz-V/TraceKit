@@ -61,11 +61,12 @@ export function useKeyboardShortcuts() {
       const addChild = () => {
         const target = selectedId ?? "root";
         const parentNode = index.get(target);
+        if (!parentNode) return;
         const now = new Date().toISOString();
         const siblings = mind.nodes.filter((n) => n.parentId === target);
         useMindmapStore.getState().addNode({
           id: `node-${Date.now().toString(36)}`,
-          projectId: parentNode?.projectId ?? mind.projectId,
+          projectId: parentNode.projectId,
           parentId: target,
           order: siblings.length,
           type: "finding",

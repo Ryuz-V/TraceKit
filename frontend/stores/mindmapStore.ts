@@ -110,7 +110,8 @@ const useMindmapInternal = (
     duplicateNode: (id) =>
       set((s) => {
         const original = s.nodes.find((n) => n.id === id);
-        if (!original) return {};
+        // A second root is never laid out, so the case itself cannot be duplicated.
+        if (!original || original.parentId === null) return {};
         const remove = subtreeIds(s.nodes, id);
         const idMap = new Map<string, string>();
         const now = new Date().toISOString();
@@ -123,7 +124,8 @@ const useMindmapInternal = (
           added.push({
             ...src,
             id: idMap.get(nid)!,
-            parentId: src.parentId ? idMap.get(src.parentId) ?? null : null,
+            parentId:
+              nid === id ? src.parentId : (idMap.get(src.parentId!) ?? null),
             title: nid === original.id ? `${src.title} (copy)` : src.title,
             position: undefined,
             createdAt: now,
@@ -162,7 +164,9 @@ const useMindmapInternal = (
 
 export const useMindmapStore = create<MindmapStore>()(
   temporal(useMindmapInternal, {
-    partialize: (state) => ({ nodes: state.nodes, dirty: state.dirty }),
+    // Only node changes are history; autosave and selection must not add steps.
+    partialize: (state) => ({ nodes: state.nodes }),
+    equality: (past, current) => past.nodes === current.nodes,
     limit: 100,
   }),
 );

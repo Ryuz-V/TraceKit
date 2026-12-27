@@ -23,6 +23,7 @@ const config: Config = {
         verified: "rgb(var(--color-verified) / <alpha-value>)",
         disputed: "rgb(var(--color-disputed) / <alpha-value>)",
         muted: "rgb(var(--color-muted) / <alpha-value>)",
+        pin: "rgb(var(--color-pin) / <alpha-value>)",
       },
       fontFamily: {
         sans: ["var(--font-inter)", "system-ui", "sans-serif"],

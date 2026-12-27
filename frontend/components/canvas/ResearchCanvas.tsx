@@ -202,6 +202,7 @@ export function ResearchCanvas({
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeDragStop={handleNodeDragStop}
+        onNodeClick={(_e, node) => useMindmapStore.getState().select(node.id)}
         onPaneClick={handlePaneClick}
         nodeTypes={NODE_TYPES}
         edgeTypes={EDGE_TYPES}

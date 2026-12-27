@@ -72,6 +72,28 @@ class ChatRequest(BaseModel):
     model: str = "local"
 
 
+def _briefing(result: dict[str, Any], attachments: list[AttachmentIn]) -> str:
+    """Open the report in a detective's voice, using only what the agent really did."""
+    if passages := result.get("passages"):
+        names = ", ".join(dict.fromkeys(p["source"] for p in passages))
+        count = len(passages)
+        return (
+            f"I went through {names} and pinned {count} clue{'s' if count > 1 else ''} "
+            "to the board. Exhibit 1 is the closest match. Here's my read, partner."
+        )
+    if sources := result.get("sources"):
+        count = len(sources)
+        return f"I worked {count} lead{'s' if count > 1 else ''} from the web. Here's my read, partner."
+    if result.get("llm_response_status") == "fallback_text_only":
+        return "I can't see pictures with this model, partner. Nothing below comes from the image itself."
+    if any(a.textContent or a.kind == "image" for a in attachments):
+        return "I looked over what you left on my desk. Here's my read, partner."
+    if attachments:
+        names = ", ".join(a.name for a in attachments)
+        return f"I couldn't open {names}, partner. Nothing below comes from it."
+    return "No evidence on file for this one, partner. I'm going from memory, so treat it as a hunch."
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     status = get_sentry_status()
@@ -173,6 +195,8 @@ def chat(payload: ChatRequest) -> dict[str, Any]:
         "content": result.get("answer", ""),
         "createdAt": datetime.now(timezone.utc).isoformat(),
         "mock": False,
+        "briefing": _briefing(result, payload.attachments),
+        "passages": result.get("passages", []),
         "toolActivity": {
             "title": "Research synthesis complete",
             "status": "done",

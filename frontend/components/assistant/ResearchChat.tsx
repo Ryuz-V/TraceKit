@@ -2,27 +2,24 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowLeft,
   Paperclip,
-  ChevronRight,
-  Fingerprint,
-  CircleCheck,
-  Circle,
   Send,
   X,
   FileText,
   Image as ImageIcon,
 } from "lucide-react";
-import { useChatStore, useMindmapStore } from "@/stores";
+import { useChatStore } from "@/stores";
 import { researchService } from "@/services/apiResearchService";
-import type { ChatAttachment, Message } from "@/types";
+import type { ChatAttachment, Message, Project } from "@/types";
+import { ExampleCards, ResearchCards } from "@/components/home/ResearchCards";
+import { PinCard, ThreadBoard } from "@/components/home/ThreadBoard";
 import { cn } from "@/lib/cn";
 
-const SUGGESTIONS = [
-  "Follow this lead",
-  "Find expert witnesses",
-  "Cross-examine this claim",
-  "Compare clues",
-  "Find conflicting testimony",
+const EXAMPLES = [
+  "What is distributed tracing?",
+  "Why do AI agents need observability?",
+  "Compare SQL and NoSQL databases",
 ];
 
 const TEXT_FILE_EXTENSIONS = new Set([
@@ -49,7 +46,7 @@ const TEXT_FILE_EXTENSIONS = new Set([
   "env",
 ]);
 
-const MAX_TEXT_CHARS = 20_000;
+const MAX_TEXT_CHARS = 100_000;
 
 function formatToolTitle(title: string): string {
   if (title === "Applying mindmap edits") return "Updating the case board";
@@ -112,16 +109,24 @@ async function readFileAsAttachment(file: File): Promise<ChatAttachment> {
   };
 }
 
-export function ResearchChat() {
+export function ResearchChat({
+  projects,
+  onStart,
+}: {
+  projects: Project[];
+  onStart: (question: string) => string;
+}) {
   const messages = useChatStore((s) => s.messages);
-  const busy = useChatStore((s) => s.busy);
+  const busy = useChatStore((s) =>
+    Boolean(s.activeProjectId && s.busyByProject[s.activeProjectId]),
+  );
   const context = useChatStore((s) => s.context);
   const executionMode = useChatStore((s) => s.executionMode);
   const model = useChatStore((s) => s.model);
-  const conversationId = useChatStore((s) => s.activeConversationId);
-  const projectId = useMindmapStore((s) => s.projectId);
+  const activeProjectId = useChatStore((s) => s.activeProjectId);
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [fileError, setFileError] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -135,20 +140,30 @@ export function ResearchChat() {
     const list = Array.from(files);
     if (list.length === 0) return;
     const parsed = await Promise.all(list.map(readFileAsAttachment));
-    setAttachments((prev) => [...prev, ...parsed]);
+    // Files the agent cannot read make the model invent their contents.
+    const readable = parsed.filter((a) => a.kind === "image" || a.textContent);
+    const rejected = parsed.filter((a) => !readable.includes(a));
+    setAttachments((prev) => [...prev, ...readable]);
+    setFileError(
+      rejected.length > 0
+        ? `Can't read ${rejected.map((a) => a.name).join(", ")}. Attach a text file instead, such as .txt, .md or .csv.`
+        : "",
+    );
   };
 
   const handleRemoveAttachment = (id: string) => {
     setAttachments((prev) => prev.filter((a) => a.id !== id));
   };
 
-  const send = async () => {
-    const trimmed = text.trim();
-    if ((!trimmed && attachments.length === 0) || busy || !projectId || !conversationId) {
-      return;
-    }
+  const send = async (question = text) => {
+    const trimmed = question.trim();
+    if ((!trimmed && attachments.length === 0) || busy) return;
 
     const outgoingAttachments = attachments;
+    // Earlier documents go along so follow-up questions can search them too.
+    const earlierDocuments = messages
+      .flatMap((m) => m.attachments ?? [])
+      .filter((a) => a.textContent);
     const outgoingText =
       trimmed ||
       `Analyze the attached ${outgoingAttachments.length === 1 ? "file" : "files"}.`;
@@ -160,26 +175,29 @@ export function ResearchChat() {
       attachments: outgoingAttachments.length > 0 ? outgoingAttachments : undefined,
       createdAt: new Date().toISOString(),
     };
+    const projectId = activeProjectId ?? onStart(outgoingText);
+    const conversationId = `conv-${projectId}`;
     const st = useChatStore.getState();
     st.appendUser(userMsg);
-    st.setBusy(true);
+    st.setBusy(projectId, true);
     setText("");
     setAttachments([]);
+    setFileError("");
     try {
       const { assistant } = await researchService.sendChat({
         projectId,
         conversationId,
         text: outgoingText,
         context,
-        attachments: outgoingAttachments,
+        attachments: [...earlierDocuments, ...outgoingAttachments],
         executionMode,
         model,
       });
-      useChatStore.getState().appendAssistant(assistant);
+      useChatStore.getState().appendAssistant(projectId, assistant);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to reach backend API.";
-      useChatStore.getState().appendAssistant({
+      useChatStore.getState().appendAssistant(projectId, {
         id: `msg-err-${Date.now()}`,
         role: "assistant",
         content: `Gagal menghubungi backend FastAPI/Ollama: ${msg}`,
@@ -190,160 +208,215 @@ export function ResearchChat() {
         },
       });
     } finally {
-      useChatStore.getState().setBusy(false);
+      useChatStore.getState().setBusy(projectId, false);
     }
   };
 
+  const composer = (
+    <Composer
+      text={text}
+      setText={setText}
+      send={() => void send()}
+      busy={busy}
+      context={context}
+      attachments={attachments}
+      fileError={fileError}
+      onAddFiles={handleAddFiles}
+      onRemoveAttachment={handleRemoveAttachment}
+    />
+  );
+
+  const goHome = () => useChatStore.getState().setActiveProjectChat(null);
+
+  if (!activeProjectId) {
+    return (
+      <div className="flex min-w-0 flex-1 flex-col">
+        <BoardHeader
+          onOpenCase={() => document.getElementById("question")?.focus()}
+        >
+          <span>EVIDENCE BOARD</span>
+        </BoardHeader>
+        <div className="flex-1 overflow-y-auto overflow-x-hidden">
+          <ThreadBoard className="mx-auto grid max-w-6xl grid-cols-1 gap-x-16 gap-y-12 px-6 py-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]">
+            <PinCard
+              id="ask"
+              className="-rotate-[0.5deg] self-start pt-6 lg:mt-14"
+            >
+              <h1 className="font-typewriter px-4 text-[24px] leading-tight">
+                What do you want to research?
+              </h1>
+              {composer}
+            </PinCard>
+            <section>
+              <h2 className="font-typewriter mb-6 text-[17px] text-primary">
+                {projects.length > 0 ? "Your research" : "Or start with one of these"}
+              </h2>
+              {projects.length > 0 ? (
+                <ResearchCards projects={projects} />
+              ) : (
+                <ExampleCards questions={EXAMPLES} onPick={(q) => void send(q)} />
+              )}
+            </section>
+          </ThreadBoard>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex flex-1 flex-col overflow-hidden">
-      <MessageList
-        messages={messages}
-        busy={busy}
-        hasProject={Boolean(projectId)}
-        scrollRef={scrollRef}
-        setText={setText}
-      />
-      <Composer
-        text={text}
-        setText={setText}
-        send={send}
-        busy={busy || !projectId}
-        context={context}
-        attachments={attachments}
-        onAddFiles={handleAddFiles}
-        onRemoveAttachment={handleRemoveAttachment}
-      />
+    <div className="flex min-w-0 flex-1 flex-col">
+      <BoardHeader onOpenCase={goHome}>
+        <button
+          type="button"
+          onClick={goHome}
+          className="inline-flex shrink-0 items-center gap-1.5 hover:text-primary"
+        >
+          <ArrowLeft size={15} /> All research
+        </button>
+        <span className="hidden truncate sm:block">
+          Case: {projects.find((p) => p.id === activeProjectId)?.name}
+        </span>
+      </BoardHeader>
+      <div ref={scrollRef} className="flex-1 overflow-y-auto overflow-x-hidden">
+        <MessageBoard messages={messages} busy={busy} />
+      </div>
+      <div className="paper mx-auto mb-4 w-[calc(100%-2rem)] max-w-3xl">
+        {composer}
+      </div>
     </div>
   );
 }
 
-function MessageList({
+function BoardHeader({
+  onOpenCase,
+  children,
+}: {
+  onOpenCase: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <header className="font-typewriter flex items-center gap-5 border-b border-line bg-overlay px-5 py-2.5 text-[14px] text-secondary">
+      {children}
+      <button
+        type="button"
+        onClick={onOpenCase}
+        className="ml-auto shrink-0 rounded-[3px] bg-[#b8322a] px-3 pb-1 pt-1.5 text-[#f4ead6] hover:bg-[#a32a22]"
+      >
+        + Open Case
+      </button>
+    </header>
+  );
+}
+
+/** Questions on the left, each tied to its answer on the right. */
+function MessageBoard({
   messages,
   busy,
-  hasProject,
-  scrollRef,
-  setText,
 }: {
   messages: Message[];
   busy: boolean;
-  hasProject: boolean;
-  scrollRef: React.RefObject<HTMLDivElement>;
-  setText: (v: string) => void;
 }) {
   return (
-    <>
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-3 py-3">
-        {messages.length === 0 ? (
-          <div className="mt-6 px-3 text-center text-[12px] leading-relaxed text-secondary">
-            <Fingerprint size={18} className="mx-auto mb-2 text-accent" />
-            {hasProject
-              ? "Brief your partner: ask a research question, follow a lead, or cross-examine a claim."
-              : "Create a project first with + New Research to start a conversation."}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {messages.map((m) =>
-              m.role === "user" ? (
-                <div
-                  key={m.id}
-                  className="ml-8 space-y-2 rounded-lg border border-line/70 bg-overlay px-3 py-2 text-[13px] text-primary"
-                >
-                  {m.attachments && m.attachments.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {m.attachments.map((att) =>
-                        att.kind === "image" && att.dataUrl ? (
-                          <div
-                            key={att.id}
-                            className="overflow-hidden rounded border border-line bg-canvas"
-                          >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={att.dataUrl}
-                              alt={att.name}
-                              className="h-16 w-16 object-cover"
-                            />
-                          </div>
-                        ) : (
-                          <span
-                            key={att.id}
-                            className="inline-flex items-center gap-1 rounded border border-line bg-canvas/70 px-2 py-1 text-[11px] text-secondary"
-                          >
-                            <FileText size={11} className="text-accent" />
-                            <span className="max-w-[160px] truncate">
-                              {att.name}
-                            </span>
-                          </span>
-                        ),
-                      )}
-                    </div>
-                  )}
-                  {m.content && <div>{m.content}</div>}
-                </div>
+    <ThreadBoard className="mx-auto grid max-w-6xl grid-cols-1 items-start gap-x-16 gap-y-10 px-6 py-8 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      {messages.map((m, i) =>
+        m.role === "user" ? (
+          <PinCard
+            key={m.id}
+            id={m.id}
+            from={messages.slice(0, i).reverse().find((p) => p.role === "user")?.id}
+            className="-rotate-1 space-y-3 p-4 pt-5 md:col-start-1"
+          >
+            {m.content && (
+              <div className="font-typewriter whitespace-pre-wrap break-words text-[17px] leading-snug">
+                {m.content}
+              </div>
+            )}
+            {m.attachments?.map((att) =>
+              att.kind === "image" && att.dataUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={att.id}
+                  src={att.dataUrl}
+                  alt={att.name}
+                  className="h-28 w-28 rotate-2 border-4 border-[#f4efe4] object-cover shadow-md"
+                />
               ) : (
-                <div key={m.id} className="space-y-1.5">
-                  {m.mock && (
-                    <div className="flex items-center gap-1 font-mono text-[10px] font-bold text-muted">
-                      <CircleCheck size={11} className="text-accent" /> Mock response
-                    </div>
-                  )}
-                  <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-primary/90">
-                    {m.content}
-                  </p>
-                  {m.toolActivity && (
-                    <div className="mt-1.5 rounded-md border border-line bg-overlay/70 px-2.5 py-1.5 text-[11px]">
-                      <div className="flex items-center gap-1.5 text-secondary">
-                        <Circle
-                          size={10}
-                          className={
-                            m.toolActivity.status === "done"
-                              ? "fill-verified text-verified"
-                              : m.toolActivity.status === "error"
-                                ? "fill-disputed text-disputed"
-                                : "fill-accent text-accent"
-                          }
-                        />
-                        <span className="font-medium text-primary">
-                          {formatToolTitle(m.toolActivity.title)}
-                        </span>
-                      </div>
-                      {m.toolActivity.detail && (
-                        <div className="mt-0.5 pl-4 font-mono text-[10px] text-muted">
-                          {m.toolActivity.detail}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                <div key={att.id}>
+                  <span className="exhibit">EXHIBIT · {att.name}</span>
                 </div>
               ),
             )}
-            {busy && (
-              <div className="font-mono text-[11px] text-muted">
-                Partner is reviewing the case…
+          </PinCard>
+        ) : (
+          <PinCard
+            key={m.id}
+            id={m.id}
+            from={messages[i - 1]?.id}
+            className="space-y-3 p-5 pt-6 md:col-start-2"
+          >
+            {m.briefing && (
+              <div className="font-typewriter space-y-2 border-b border-line pb-3 leading-snug">
+                <h3 className="text-[20px]">Detective&apos;s report</h3>
+                <p className="text-[15px] text-secondary">{m.briefing}</p>
               </div>
             )}
+            <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">
+              {m.content}
+            </p>
+            {m.passages && m.passages.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="font-typewriter text-[15px]">The clues</h3>
+                {m.passages.map((p, n) => (
+                  <details key={n} className="border-l-2 border-accent pl-3">
+                    <summary className="cursor-pointer text-[13px]">
+                      <span className="exhibit">
+                        EXHIBIT {n + 1} · {p.source}
+                      </span>{" "}
+                      <span className="text-secondary">
+                        {p.text.slice(0, 90)}…
+                      </span>
+                    </summary>
+                    <p className="mt-2 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-secondary">
+                      {p.text}
+                    </p>
+                  </details>
+                ))}
+              </div>
+            )}
+            {(m.mock || m.toolActivity) && (
+              <div className="flex flex-wrap items-center gap-3">
+                {m.mock && <span className="stamp">MOCK</span>}
+                {m.toolActivity && (
+                  <span
+                    className={cn(
+                      "stamp",
+                      m.toolActivity.status === "done" && "text-verified",
+                      m.toolActivity.status === "error" && "text-disputed",
+                    )}
+                  >
+                    {formatToolTitle(m.toolActivity.title)}
+                  </span>
+                )}
+                {m.toolActivity?.detail && (
+                  <span className="exhibit">{m.toolActivity.detail}</span>
+                )}
+              </div>
+            )}
+          </PinCard>
+        ),
+      )}
+      {busy && (
+        <PinCard
+          id="working"
+          from={messages[messages.length - 1]?.id}
+          className="p-5 pt-6 md:col-start-2"
+        >
+          <div role="status" className="font-typewriter text-[15px]">
+            Following the clues, partner…
           </div>
-        )}
-      </div>
-
-      <div className="px-3 pb-2">
-        <div className="mb-1 font-mono text-[10px] font-bold uppercase tracking-wider text-muted">
-          NEXT LEADS
-        </div>
-        <div className="space-y-0.5">
-          {SUGGESTIONS.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setText(s)}
-              className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-[12px] text-secondary transition-colors hover:bg-overlay hover:text-primary"
-            >
-              <ChevronRight size={12} className="text-muted" />
-              {s}
-            </button>
-          ))}
-        </div>
-      </div>
-    </>
+        </PinCard>
+      )}
+    </ThreadBoard>
   );
 }
 
@@ -354,6 +427,7 @@ function Composer({
   busy,
   context,
   attachments,
+  fileError,
   onAddFiles,
   onRemoveAttachment,
 }: {
@@ -363,6 +437,7 @@ function Composer({
   busy: boolean;
   context: import("@/types").AgentContextItem[];
   attachments: ChatAttachment[];
+  fileError: string;
   onAddFiles: (files: FileList | File[]) => void;
   onRemoveAttachment: (id: string) => void;
 }) {
@@ -372,7 +447,12 @@ function Composer({
   const canSend = !busy && (Boolean(text.trim()) || attachments.length > 0);
 
   return (
-    <div className="border-t border-line p-3">
+    <div className="p-3">
+      {fileError && (
+        <p role="alert" className="mb-2 text-[13px] text-disputed">
+          {fileError}
+        </p>
+      )}
       {(context.length > 0 || attachments.length > 0) && (
         <div className="mb-2 flex flex-wrap gap-1.5">
           {context.map((c) => (
@@ -396,7 +476,7 @@ function Composer({
         ref={fileInputRef}
         type="file"
         multiple
-        accept="image/*,.txt,.md,.csv,.tsv,.json,.pdf,.doc,.docx,.py,.ts,.tsx,.js,.jsx,.html,.css,.xml,.yaml,.yml,.log"
+        accept="image/*,.txt,.md,.csv,.tsv,.json,.py,.ts,.tsx,.js,.jsx,.html,.css,.xml,.yaml,.yml,.log"
         className="hidden"
         onChange={(e) => {
           if (e.target.files) {
@@ -424,8 +504,11 @@ function Composer({
               send();
             }
           }}
-          placeholder="Brief your partner…"
-          className="w-full resize-none bg-transparent px-3 py-2 text-[13px] text-primary placeholder:text-muted focus:outline-none"
+          placeholder="Ask a research question…"
+          id="question"
+          aria-label="Research question"
+          autoFocus
+          className="w-full resize-none bg-transparent px-3 py-2 text-[14px] text-primary placeholder:text-muted focus:outline-none"
         />
         <div className="flex items-center gap-1.5 border-t border-line/70 px-2 py-1.5">
           <button
@@ -433,7 +516,7 @@ function Composer({
             disabled={busy}
             onClick={() => fileInputRef.current?.click()}
             title="Attach images or files"
-            className="flex items-center gap-1.5 rounded-md border border-dashed border-line px-2 py-1 text-[11px] text-secondary transition-colors hover:border-accent/50 hover:bg-line/30 hover:text-primary disabled:opacity-40"
+            className="flex items-center gap-1.5 rounded-md border border-dashed border-line px-2 py-1 text-[12px] text-secondary transition-colors hover:border-accent/50 hover:bg-line/30 hover:text-primary disabled:opacity-40"
           >
             <Paperclip size={11} /> Add image or files
           </button>
@@ -448,7 +531,7 @@ function Composer({
                 ? "text-muted/60"
                 : "bg-accent text-canvas hover:bg-accent/85",
             )}
-            aria-label="Send brief"
+            aria-label="Send question"
           >
             <Send size={13} />
           </button>
@@ -466,7 +549,7 @@ function ContextChip({
   onRemove: () => void;
 }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-sm border-l-2 border-accent bg-accent/[0.12] px-2 py-1 text-[11px] text-accent">
+    <span className="inline-flex items-center gap-1 rounded-sm border-l-2 border-accent bg-accent/[0.12] px-2 py-1 text-[12px] text-accent">
       {item.label}
       <button
         type="button"
@@ -488,7 +571,7 @@ function AttachmentChip({
   onRemove: () => void;
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-overlay px-2 py-1 text-[11px] text-primary">
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-overlay px-2 py-1 text-[12px] text-primary">
       {attachment.kind === "image" && attachment.dataUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
@@ -502,7 +585,7 @@ function AttachmentChip({
         <FileText size={12} className="text-accent" />
       )}
       <span className="max-w-[140px] truncate">{attachment.name}</span>
-      <span className="text-[10px] text-muted">
+      <span className="text-[12px] text-muted">
         {formatFileSize(attachment.size)}
       </span>
       <button

@@ -91,6 +91,7 @@ class Settings:
     ollama_base_url: str = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
     ollama_api_key: str = os.getenv("OLLAMA_API_KEY", "")
     ollama_model: str = os.getenv("OLLAMA_MODEL", "deepseek-r1:1.5b")
+    ollama_embed_model: str = os.getenv("OLLAMA_EMBED_MODEL", "all-minilm")
 
     tavily_api_key: str = os.getenv("TAVILY_API_KEY", "")
     tavily_timeout_seconds: float = _parse_positive_float(

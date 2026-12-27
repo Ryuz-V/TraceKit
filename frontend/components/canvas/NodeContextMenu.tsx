@@ -11,6 +11,9 @@ import {
 import { ARCHIVE_SWATCHES } from "@/lib/nodeHelpers";
 import { X, Trash2 } from "lucide-react";
 
+/** Full menu height plus margin; shorter windows scroll the menu instead. */
+const MENU_HEIGHT = 616;
+
 export function NodeContextMenu() {
   const ctx = useUIStore((s) => s.contextMenu);
   const closeContextMenu = useUIStore((s) => s.closeContextMenu);
@@ -146,7 +149,7 @@ export function NodeContextMenu() {
 
   const safeTop =
     typeof window !== "undefined"
-      ? Math.max(8, Math.min(ctx.y, window.innerHeight - 430))
+      ? Math.max(8, Math.min(ctx.y, window.innerHeight - MENU_HEIGHT))
       : ctx.y;
   const safeLeft =
     typeof window !== "undefined"
@@ -155,10 +158,11 @@ export function NodeContextMenu() {
 
   return (
     <div
-      className="fixed z-50 min-w-[228px] rounded-lg border border-line bg-overlay p-1 shadow-xl"
+      className="fixed z-50 min-w-[228px] overflow-y-auto rounded-lg border border-line bg-overlay p-1 shadow-xl"
       style={{
         top: safeTop,
         left: safeLeft,
+        maxHeight: `calc(100vh - ${safeTop + 8}px)`,
       }}
       onMouseDown={(e) => e.stopPropagation()}
     >
@@ -170,7 +174,8 @@ export function NodeContextMenu() {
           {group.actions.map((action) => {
             const disabled =
               (action === "delete" && isRoot) ||
-              (action === "addSibling" && isRoot);
+              (action === "addSibling" && isRoot) ||
+              (action === "duplicate" && isRoot);
             if (disabled) return null;
             return (
               <ContextMenuItem

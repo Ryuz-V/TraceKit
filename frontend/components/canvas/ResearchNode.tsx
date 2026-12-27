@@ -64,7 +64,6 @@ export function ResearchNode(props: NodeProps) {
     <div
       data-nodeid={node.id}
       title={nodeTypeLabel(node)}
-      onMouseDown={() => select(node.id)}
       onContextMenu={handleOpen}
       className={cn(
         "relative select-none rounded-[2px] px-2 py-1 transition-colors",
