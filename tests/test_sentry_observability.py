@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import os
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -11,6 +12,10 @@ import httpx
 from langchain_core.messages import AIMessage
 import pytest
 import sentry_sdk
+from sentry_sdk.transport import Transport
+
+# Importing api.py initializes Sentry; keep the real DSN in .env out of test runs.
+os.environ["SENTRY_DSN"] = ""
 
 from research_intelligence.agent import graph as graph_module
 from research_intelligence.config import Settings, is_valid_sentry_dsn
@@ -18,6 +23,17 @@ from research_intelligence.observability import sentry as sentry_obs
 
 
 VALID_TEST_DSN = "https://publickey@o123456.ingest.sentry.io/7654321"
+
+
+class _RecordingTransport(Transport):
+    """In-memory transport. The SDK ignores plain callables and would use the network."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.envelopes: list[Any] = []
+
+    def capture_envelope(self, envelope: Any) -> None:
+        self.envelopes.append(envelope)
 
 
 class _FakeLLM:
@@ -37,10 +53,10 @@ class _FakeLLM:
 def _clean_sentry():
     """Ensure every test starts with a clean Sentry state."""
     sentry_obs.reset_sentry_state()
-    sentry_sdk.init(dsn=None)
+    sentry_sdk.init(dsn="")  # None falls back to the SENTRY_DSN env var
     yield
     sentry_obs.reset_sentry_state()
-    sentry_sdk.init(dsn=None)
+    sentry_sdk.init(dsn="")  # None falls back to the SENTRY_DSN env var
 
 
 # ---------------------------------------------------------------------------
@@ -89,7 +105,7 @@ def test_sentry_enabled_initializes_integrations_and_is_idempotent():
         sentry_traces_sample_rate=1.0,
         sentry_capture_prompts=False,
     )
-    status = sentry_obs.init_sentry(cfg, force=True, transport=lambda _env: None)
+    status = sentry_obs.init_sentry(cfg, force=True, transport=_RecordingTransport())
     assert status.enabled is True
     assert status.reason == "initialized"
     assert status.failed_integrations == {}
@@ -268,7 +284,7 @@ def _run_traced_graph(monkeypatch, *, tavily_response=None, tavily_exc=None, llm
     sentry_obs.init_sentry(
         cfg,
         force=True,
-        transport=lambda _env: None,
+        transport=_RecordingTransport(),
         before_send_span_hook=lambda span, _hint: (captured_spans.append(span), span)[1],
     )
     monkeypatch.setattr(graph_module, "settings", cfg)
@@ -541,7 +557,7 @@ def test_fastapi_chat_propagates_error_without_duplicate_capture(monkeypatch):
         ollama_api_key="",  # missing cloud key triggers ValueError
         ollama_model="deepseek-v4.1-flash",
     )
-    sentry_obs.init_sentry(cfg, force=True, transport=lambda _env: None)
+    sentry_obs.init_sentry(cfg, force=True, transport=_RecordingTransport())
     monkeypatch.setattr(api_module, "settings", cfg)
     monkeypatch.setattr(graph_module, "settings", cfg)
 
@@ -563,3 +579,34 @@ def test_fastapi_chat_propagates_error_without_duplicate_capture(monkeypatch):
         # Captured once inside _synthesize_node; api.py must NOT duplicate it!
         assert len(captured) == 1
 
+
+
+def test_fastapi_chat_failure_sends_exactly_one_error_event(monkeypatch):
+    """Counts real outgoing events, so reports made by the SDK integrations are included."""
+    from research_intelligence import api as api_module
+
+    cfg = Settings(
+        sentry_dsn=VALID_TEST_DSN,
+        sentry_enabled_flag=True,
+        tavily_api_key="",
+        ollama_base_url="https://ollama.com",
+        ollama_api_key="",
+    )
+    transport = _RecordingTransport()
+    sentry_obs.init_sentry(cfg, force=True, transport=transport)
+    monkeypatch.setattr(api_module, "settings", cfg)
+    monkeypatch.setattr(graph_module, "settings", cfg)
+
+    resp = TestClient(api_module.app).post(
+        "/api/v1/chat",
+        json={"projectId": "p1", "conversationId": "conv-err", "text": "hi"},
+    )
+    assert resp.status_code == 502
+    events = [e for env in transport.envelopes if (e := env.get_event())]
+    assert [e["exception"]["values"][-1]["type"] for e in events] == ["ValueError"]
+
+
+def test_real_dsn_is_never_loaded_in_tests():
+    from research_intelligence.config import settings
+
+    assert settings.sentry_dsn == ""

@@ -47,7 +47,7 @@ http.server — /api/v1/chat (FastApiIntegration)
 | LLM Metadata | `gen_ai.system` (`ollama`), `gen_ai.provider.name` (`ollama_local` / `ollama_cloud`), `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.response.finish_reasons`, `llm.latency_ms`, `llm.response_status` |
 | Token Usage | `gen_ai.usage.available`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.total_tokens` (extracted from `usage_metadata` or Ollama's `prompt_eval_count`/`eval_count`; omitted when unavailable rather than fabricated as `0`) |
 | Cost Reporting | `gen_ai.cost.status` (`not_applicable_local` for local Ollama; `unavailable` for unpriced cloud models — API costs are never fabricated) |
-| Tool Observability | `gen_ai.tool.name`, `tool.name` (`tavily_search`), `tool.status` (`ok`, `empty`, `skipped_no_api_key`, `timeout`, `error`), `tool.retry_attempts`, `tool.latency_ms`, `research.source_count`, `research.source_count_raw`, `research.source_duplicates_removed` |
+| Tool Observability | `gen_ai.tool.name`, `tool.name` (`tavily_search`), `tool.status` (`ok`, `empty`, `skipped_not_configured`, `timeout`, `error`), `tool.retry_attempts`, `tool.latency_ms`, `research.source_count`, `research.source_count_raw`, `research.source_duplicates_removed` |
 | Performance Baseline | `research.total_latency_ms`, `research.llm_latency_ms`, `research.tool_latency_ms`, `research.context_count`, `research.attachment_count` |
 
 ## 4. Privacy & Security Controls
@@ -66,13 +66,13 @@ http.server — /api/v1/chat (FastApiIntegration)
 
 ## 5. Error Monitoring & Deduplication
 
-- `capture_exception_once()` tracks whether an exception instance has already been reported (`_sentry_captured`), preventing duplicate Sentry error events when an exception bubbles from a LangGraph node up to FastAPI.
+- `capture_exception_once()` tracks whether an exception instance has already been reported (`_sentry_captured`), preventing duplicate Sentry error events when an exception bubbles from a LangGraph node up to FastAPI. `StarletteIntegration` runs with `failed_request_status_codes=set()` so the `502` that `api.py` raises for an already reported error is not reported a second time.
 - Covered failure modes: Ollama connection/inference errors, missing cloud API key configuration, Tavily HTTP errors and network timeouts (with bounded retries), LangGraph execution failures, and unhandled FastAPI exceptions.
 - Tool errors (Tavily) are recorded on the `gen_ai.execute_tool` span with `sentry.status = "internal_error"` and captured via `capture_exception_once`, while degrading gracefully so synthesis can still respond. Critical LLM failures are never hidden and propagate as HTTP `502`.
 
 ## 6. Known Limitations
 
-- **Live Tavily Tool Verification:** When `TAVILY_API_KEY` is left as a placeholder (`tvly-...`), live requests record `tool.status = "skipped_no_api_key"`. Live Tavily success/empty/timeout/error paths are verified via mocked `httpx.Client` tests in `tests/test_sentry_observability.py`, and require a real `TAVILY_API_KEY` to exercise live network retrieval.
+- **Live Tavily Tool Verification:** When `TAVILY_API_KEY` is left as a placeholder (`tvly-...`), live requests record `tool.status = "skipped_not_configured"`. Live Tavily success/empty/timeout/error paths are verified via mocked `httpx.Client` tests in `tests/test_sentry_observability.py`, and require a real `TAVILY_API_KEY` to exercise live network retrieval.
 - **Sentry Dashboard Visual Inspection:** Automated tests and local flush verification confirm spans are generated, scrubbed, and flushed to the configured Sentry DSN, but visual inspection in the Sentry Web UI (AI Agents Overview, Models, Tools, AI Spans waterfall, Conversations) must be confirmed in the Sentry dashboard by the project owner.
 - **Cost Calculation:** Local Ollama models report `gen_ai.cost.status = "not_applicable_local"`; remote/cloud Ollama models report `"unavailable"` until a versioned pricing table is added.
 

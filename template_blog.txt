@@ -2,89 +2,90 @@
 
 ## What I Built
 
-**TraceKit** is a **Research Intelligence Agent** workspace designed for developers, academic researchers, analysts, and curious learners who need **traceable, evidence-based research** rather than unverified LLM summaries.
+**TraceKit** is a research assistant with a case-file style workspace. You create a project, ask a research question, and an agent plans, looks for sources, and writes an answer with a small language model running on your own laptop.
 
-Instead of returning a single wall of text, TraceKit turns a natural-language research question into a structured investigation:
-1. **Plans** the investigation by classifying the domain (Technology & Software Engineering, Academic, Business/Market, or General Research) and estimating an adaptive research depth.
-2. **Retrieves & deduplicates** sources from the public web (Tavily), academic sources, and user-uploaded documents.
-3. **Extracts & cross-checks** atomic claims against source evidence, surfacing agreements, gaps, and contradictions.
-4. **Validates citations** and outputs both a canonical report and an interactive **mindmap workspace** (built with Next.js 14, `@xyflow/react`, `d3-hierarchy`, and Zustand) styled like an investigator's case file—complete with `VERIFIED` / `DISPUTED` / `UNVERIFIED` stamps and exhibit-style citation links.
-
-### Model & Harness
-- **Orchestration Harness:** **LangGraph** state machine (`intake` → `classify_domain` → `estimate_depth` → `plan_research` → `retrieve_sources` → `fetch_and_parse` → `deduplicate` → `extract_evidence` → `assess_evidence` → `cross_check` → `adequacy_gate` → `synthesize_report` → `validate_citations`) with bounded iteration loops and human-in-the-loop approval checkpoints.
-- **Execution Modes:** `Autonomous`, `Human-Assisted` (pauses for approval at plan/evidence/final checkpoints), and `Hybrid` (runs solo and pauses only on ambiguity or unresolved conflicts).
-- **Models & Backend:** Python + FastAPI backend with pluggable LLM provider adapters (supporting models such as Claude Opus 5.5, Claude Sonnet 4, GPT-5, or local models).
+- **Harness:** LangGraph, with four steps: `plan_research` → `retrieve_sources` → `synthesize_answer` → `finalize_response`
+- **Model:** `llama3.2:1b` (open weights) served locally by Ollama, on CPU
+- **Tool:** Tavily web search (optional, needs an API key)
+- **Backend / frontend:** FastAPI / Next.js
 
 ## Demo
-<!-- Replace with your live app link or embedded demo video (e.g., Loom / YouTube) showing TraceKit running a research session and the mindmap updating. -->
-- **Live / Video Demo:** `[Add your demo video or deployed URL here]`
+
+[ADD YOUR VIDEO LINK HERE]
 
 ## Code
-<!-- Replace with your public GitHub repository URL if you make it public. -->
-- **Repository:** `[Add your GitHub repository URL here]`
+
+https://github.com/Ryuz-V/TraceKit
 
 ## How I Traced My Agent with Sentry
 
-TraceKit uses **Sentry Agent Tracing** (via the **Sentry Python SDK** with LangGraph integration and custom spans) in the backend/worker runtime so every research run is observable from intake to citation validation.
-
-### Trace Hierarchy
-Each research run emits a parent `research.run` trace with stage-level and tool/model child spans:
+We used the Sentry Python SDK (3.1.0) with its FastAPI, LangGraph, LangChain and HTTPX integrations, plus our own spans for each research step. One question produces one trace:
 
 ```text
-research.run
-  ├── research.plan
-  │    └── llm.call
-  ├── research.retrieve_sources
-  │    ├── tool.web_search (Tavily)
-  │    ├── tool.academic_search
-  │    └── tool.document_parse
-  ├── research.extract_evidence
-  │    └── llm.call
-  ├── research.cross_check
-  │    ├── tool.source_deduplicate
-  │    └── llm.call
-  ├── research.synthesize_report
-  │    └── llm.call
-  └── research.validate_citations
+http.server            POST /api/v1/chat
+└── gen_ai.invoke_agent    research_intelligence_agent
+    ├── research.plan
+    ├── research.retrieve_sources
+    │   ├── gen_ai.execute_tool    Tavily Search
+    │   └── research.process_sources
+    ├── research.synthesize
+    │   └── gen_ai.chat            chat llama3.2:1b
+    │       └── http.client        POST /api/chat (Ollama)
+    └── research.finalize
 ```
 
-### Span Attributes & Privacy-Safe Telemetry
-Every trace records structured metadata without leaking raw user prompts or private uploaded document text:
-- `agent.name = "research_intelligence_agent"`
-- `research.session_id`, `research.run_id`, `research.domain`, `research.execution_mode`, `research.depth_level`, and `research.stage`
-- Provider & model identifiers, input/output token counts, estimated cost, pricing version, retry counts, and source counts
-
-### Where It Shows Up in Sentry
-- **Dashboards → AI Agents (Overview, Models, Tools):** Tracks run-level latency (p50/p95), token consumption across planner/extractor/synthesizer calls, estimated cost, and tool success/failure rates (e.g., Tavily search vs. document parsing).
-- **AI Spans View:** Inspects the exact waterfall of LangGraph nodes, bounded retrieval loops (`adequacy_gate`), and retry behavior.
-- **Conversations View:** Correlates multi-turn follow-up questions and Human-Assisted/Hybrid approval pauses and resumes under a single conversation ID.
+The model span carries the model name and the token counts Ollama reports. Prompt and answer text is not sent: `data_collection` turns it off, and a `before_send_span` hook strips it again as a second layer.
 
 ## What the Traces Showed
-<!-- Replace the placeholders below with the actual numbers, bottlenecks, and fixes observed in your Sentry traces before publishing. -->
 
-### 1. How the agent performs (latency, tokens, cost)
-- **End-to-end latency:** `[e.g., p50 / p95 run duration from Sentry AI Agents Overview]`
-- **Token usage & cost:** `[e.g., average input/output tokens per run and estimated cost breakdown by node: plan_research vs. extract_evidence vs. synthesize_report]`
-- **Tool performance:** `[e.g., Tavily search latency and success rate vs. document parsing duration]`
+We asked three questions twice each, before and after the fix: 12 successful runs in total, one at a time, with the model already loaded.
+
+### 1. How the agent performs
+
+- **Latency:** the median run took 6.8 s, and 6.2 s of that was the `gen_ai.chat` span. Planning and finalizing took about a millisecond.
+- **Tokens:** 131 to 135 input tokens and 78 to 92 output tokens per run.
+- **Cost:** no API cost, because the model runs locally. We record that as "not applicable" instead of inventing a number.
 
 ### 2. What went wrong
-- `[Describe the specific issue surfaced in your Sentry AI Spans—for example: redundant retrieval loops in adequacy_gate, slow document parsing blocking the pipeline, high token usage in extract_evidence from un-deduplicated sources, or a failing external search call.]`
 
-### 3. How you fixed it
-- `[Describe the concrete code/config fix you made—for example: tightening deduplication before extract_evidence, bounding max_iterations / max_sources in depth_policy, adding retry/timeout handling on web search, or switching lighter stages to a faster model—and show how the subsequent Sentry trace improved.]`
+**Two seconds lost on every model call.** Under `gen_ai.chat`, the `http.client` span to Ollama took about 2.2 s in every run. What gave it away was a failing request: we asked for a model that does not exist, Ollama had nothing to compute, and the HTTP span *still* took 2.0 s. So the time was not the model thinking.
+
+The cause was one word in our config: `localhost`. Ollama listens on `127.0.0.1` only. On our Windows machine, `localhost` cost about 2 seconds per new connection, which fits the client trying IPv6 (`::1`) first and then falling back.
+
+**One failure, two error events.** That same request also showed up twice. The original Ollama error was reported, and then the Starlette integration reported the `502` our API returned for it. Our existing test missed this because it mocked `capture_exception`, and integrations do not go through that mock.
+
+### 3. How we fixed it
+
+**Latency:** we changed `http://localhost:11434` to `http://127.0.0.1:11434`.
+
+| Median of 6 runs, from Sentry | Before | After |
+|---|---|---|
+| `http.client` (Ollama) | 2,217 ms | 189 ms |
+| `gen_ai.chat` | 6,174 ms | 4,695 ms |
+| `gen_ai.invoke_agent` (whole run) | 6,807 ms | 5,334 ms |
+
+That is about 22% faster per question. Total output was nearly the same in both groups (510 and 509 tokens), so shorter answers do not explain it. It is a small sample from one laptop, so treat the exact percentage as a rough figure.
+
+**Duplicate errors:** we set `failed_request_status_codes=set()` on `StarletteIntegration`, because our API already reports the original exception. We also added a test that counts the events that actually leave the SDK. It fails without the fix and passes with it.
 
 ## Traces and Screenshots
-<!-- Required: Replace these placeholders with real screenshots from your Sentry dashboard (AI Agents Overview, AI Spans waterfall, Models/Tools breakdown, or Conversations view). -->
-1. **AI Agents Overview (Latency, Tokens & Cost):**
-   `![Sentry AI Agents Overview](path-or-url-to-screenshot-1.png)`
-2. **AI Spans Waterfall (LangGraph Nodes & Tool Calls):**
-   `![Sentry AI Spans Waterfall](path-or-url-to-screenshot-2.png)`
-3. **Before vs. After Fix Trace Comparison:**
-   `![Before and After Trace](path-or-url-to-screenshot-3.png)`
+
+[SCREENSHOT 1: Dashboards → AI Agents → Overview]
+
+[SCREENSHOT 2: trace waterfall BEFORE, http.client about 2.2 s]
+
+[SCREENSHOT 3: trace waterfall AFTER, http.client about 0.2 s]
+
+[SCREENSHOT 4: the ResponseError issue]
 
 ## Bonus
-- **Conversations & Human-in-the-Loop Correlation:** Using Sentry's conversation ID correlation, multi-turn research sessions and `Human-Assisted` / `Hybrid` approval pauses (`approval_plan`, `approval_evidence`, `approval_final`) can be inspected as one continuous thread rather than disconnected runs.
-- **Spotting Wasted Tokens Early:** By separating `llm.call` spans per LangGraph stage (`research.plan`, `research.extract_evidence`, `research.cross_check`, `research.synthesize_report`), it is immediately visible which stage consumes the most context tokens—making it easy to spot un-deduplicated source chunks or overly verbose prompts.
 
-<!-- Don't forget to add a cover image if you want! -->
+**A tool call that looked fine but did nothing.** Every Tavily span finished with status `ok` in under a millisecond, far too fast for a web search. We had no Tavily key set, so the tool was skipped and the agent answered every question from the model's memory, with zero sources. For a research tool that matters, and the span status alone hid it.
 
+The attribute meant to explain this, `tool.status`, showed up in Sentry as `[Filtered]`. Our app sent `skipped_no_api_key`, and the value was filtered after it left the app, most likely because it contains "api_key". We renamed it to `skipped_not_configured`, and now it is readable and searchable.
+
+**What we would fix next.** About 0.6 s per run sits inside `research.synthesize` but outside the model call. We build a new Ollama client for every request, and timing that on its own took about 0.5 s. Reusing one client should remove most of it.
+
+*We used Claude Code to help debug, run these measurements, and draft this post.*
+
+Team: [ADD DEV HANDLES HERE]

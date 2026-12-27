@@ -1,0 +1,20 @@
+NASKAH VIDEO DEMO (sekitar 2 menit)
+Rekam pakai Snipping Tool: Win + Shift + R. Tutup aplikasi lain dulu, RAM mepet.
+Jangan tampilkan file .env atau halaman Client Keys di video.
+
+1. TraceKit, http://localhost:3000 (30 detik)
+   Lakukan : New Research > isi nama > Create Project > tanya "What is distributed tracing?"
+   Ucapkan : "This is TraceKit, a research agent built with LangGraph. The model is Llama 3.2 1B, running locally with Ollama."
+
+2. Sentry > Dashboards > AI Agents > Overview (20 detik)
+   Ucapkan : "Every question becomes a trace in Sentry, with latency, model calls and token usage."
+
+3. Trace SEBELUM: 593c86ac6a4d41f3b09597276ceaadd8 (30 detik)
+   Lakukan : buka waterfall, klik span http.client
+   Ucapkan : "The HTTP call to our local model took over two seconds. Even a request for a model that doesn't exist took two seconds, so it wasn't the model."
+
+4. Trace SESUDAH: 93b3233bcad44f678050acb5cfa96f37 (20 detik)
+   Ucapkan : "The cause was the word localhost. After switching to 127.0.0.1, this call takes about 0.2 seconds, and the median run is about 22 percent faster."
+
+5. Trace 8a1a4837acc84bc4a18e421a72b333b2: klik span Tavily Search, tunjukkan tool.status (20 detik)
+   Ucapkan : "This tool call looks successful, but the attribute shows it was skipped, because there was no API key. Tracing made that visible."

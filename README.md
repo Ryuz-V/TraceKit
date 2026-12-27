@@ -72,7 +72,8 @@ Buat atau sesuaikan file `.env` di root repository (file `.env` sudah dikecualik
 
 ```env
 # Ollama (default lokal)
-OLLAMA_BASE_URL=http://localhost:11434
+# 127.0.0.1, bukan localhost: di Windows localhost menambah ~2 detik per request
+OLLAMA_BASE_URL=http://127.0.0.1:11434
 OLLAMA_MODEL=deepseek-r1:1.5b
 # Jika memakai Ollama Cloud:
 # OLLAMA_BASE_URL=https://ollama.com
@@ -151,6 +152,6 @@ Setelah mengirim satu atau beberapa pertanyaan riset melalui `http://localhost:3
 
 1. **Insights → AI Agents → Overview:** Lihat total run, latensi (p50/p95), penggunaan token, dan tingkat error.
 2. **Insights → AI Agents → Models:** Bandingkan performa model Ollama (`llama3.2:1b`, `deepseek-r1:1.5b`, dll.) beserta `input_tokens` / `output_tokens`.
-3. **Insights → AI Agents → Tools:** Pantau eksekusi `tavily_search` (`ok`, `empty`, `skipped_no_api_key`, `timeout`, `error`) beserta latensi dan jumlah retry.
+3. **Insights → AI Agents → Tools:** Pantau eksekusi `tavily_search` (`ok`, `empty`, `skipped_not_configured`, `timeout`, `error`) beserta latensi dan jumlah retry.
 4. **Trace / AI Spans Waterfall:** Klik salah satu trace `/api/v1/chat` untuk melihat hierarki lengkap dari `invoke_agent research_intelligence_agent` hingga `Research Planning`, `Source Retrieval`, `Information Synthesis` (`gen_ai.chat`), dan `Final Research Response`.
 5. **Issues:** Lihat exception yang tertangkap (tanpa duplikasi dan sudah disaring dari kredensial/data sensitif).

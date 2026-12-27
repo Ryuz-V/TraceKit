@@ -87,7 +87,8 @@ class Settings:
     agent_name: str = "research_intelligence_agent"
     agent_version: str = "0.1.0"
 
-    ollama_base_url: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+    # Not localhost: on Windows it tries IPv6 first and adds about 2 s to every request.
+    ollama_base_url: str = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
     ollama_api_key: str = os.getenv("OLLAMA_API_KEY", "")
     ollama_model: str = os.getenv("OLLAMA_MODEL", "deepseek-r1:1.5b")
 

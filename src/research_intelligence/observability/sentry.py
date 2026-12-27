@@ -251,7 +251,9 @@ def _build_integrations() -> tuple[list[Any], dict[str, str]]:
         try:
             mod = __import__(module_path, fromlist=[cls_name])
             cls = getattr(mod, cls_name)
-            loaded.append(cls())
+            # api.py reports the original error itself; without this its 502 is reported again.
+            kwargs = {"failed_request_status_codes": set()} if label == "starlette" else {}
+            loaded.append(cls(**kwargs))
         except Exception as exc:
             reason = f"{type(exc).__name__}: {exc}"
             failed[label] = reason

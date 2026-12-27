@@ -179,11 +179,11 @@ def _execute_tavily_search(query: str) -> tuple[list[dict[str, Any]], str, float
     ) as span:
         if not settings.tavily_enabled:
             latency_ms = round((perf_counter() - t0) * 1000, 2)
-            span.set_data("tool.status", "skipped_no_api_key")
+            span.set_data("tool.status", "skipped_not_configured")
             span.set_data("tool.retry_attempts", 0)
             span.set_data("tool.latency_ms", latency_ms)
             span.set_data("research.source_count", 0)
-            return [], "skipped_no_api_key", latency_ms, 0
+            return [], "skipped_not_configured", latency_ms, 0
 
         last_exc: Exception | None = None
         for attempt in range(max_retries + 1):
