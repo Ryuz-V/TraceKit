@@ -1,6 +1,12 @@
 "use client";
 
-import { ZoomIn, ZoomOut, Maximize, Map as MapIcon, RefreshCw } from "lucide-react";
+import {
+  ZoomIn,
+  ZoomOut,
+  Maximize,
+  Map as MapIcon,
+  RefreshCw,
+} from "lucide-react";
 import { useReactFlow } from "@xyflow/react";
 import { IconBtn } from "@/components/ui/primitives";
 import { useUIStore, useMindmapStore } from "@/stores";
@@ -12,7 +18,7 @@ export function ZoomControls() {
   const clearAllPositions = useMindmapStore((s) => s.clearAllPositions);
 
   return (
-    <div className="absolute bottom-4 right-4 flex flex-col gap-1 rounded-lg border border-line bg-surface p-1 shadow-lg">
+    <div className="absolute bottom-4 right-4 z-20 flex flex-col gap-1 rounded-lg border border-line bg-overlay p-1 shadow-lg">
       <IconBtn
         icon={<ZoomIn size={15} />}
         label="Zoom in"

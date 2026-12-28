@@ -54,9 +54,9 @@ export function IconBtn({
 }) {
   const styles: Record<Variant, string> = {
     default: "bg-transparent hover:bg-line/40 text-primary",
-    accent: "bg-accent hover:bg-accent/80 text-white",
+    accent: "bg-accent hover:bg-accent/85 text-canvas font-semibold",
     ghost: "bg-transparent hover:bg-line/40 text-secondary hover:text-primary",
-    danger: "bg-transparent hover:bg-red-500/20 text-secondary hover:text-red-400",
+    danger: "bg-transparent hover:bg-disputed/20 text-secondary hover:text-disputed",
   };
   return (
     <Tip content={label}>
@@ -66,7 +66,7 @@ export function IconBtn({
         disabled={disabled}
         onClick={onClick}
         className={cn(
-          "relative flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors",
+          "relative flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
           styles[variant],
           active && "bg-line/60 text-primary",
           disabled && "opacity-40",
@@ -75,7 +75,7 @@ export function IconBtn({
       >
         {icon}
         {badge !== undefined && badge !== 0 && (
-          <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-medium text-white">
+          <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 font-mono text-[10px] font-bold text-canvas">
             {badge}
           </span>
         )}

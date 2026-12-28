@@ -37,6 +37,7 @@ export function WorkspaceSelector() {
             {["Default Workspace", "Team Research", "Personal"].map((ws) => (
               <li key={ws}>
                 <button
+                  type="button"
                   onClick={() => {
                     setSelected(ws);
                     setOpen(false);
@@ -56,3 +57,4 @@ export function WorkspaceSelector() {
     </div>
   );
 }
+

@@ -1,6 +1,6 @@
 # Research Intelligence Agent — Frontend (Milestone 1)
 
-AI-powered research workspace centered on an interactive mindmap. This
+AI-powered research chat. The mindmap canvas code is kept but not shown. This
 milestone ships the complete frontend with local state and mock data. No
 backend, no auth, no LLM calls yet — the service interface is the seam for
 Milestone 2.

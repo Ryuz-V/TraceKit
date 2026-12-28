@@ -64,14 +64,29 @@ export interface Conversation {
   createdAt: string;
 }
 
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  kind: "image" | "file";
+  dataUrl?: string;
+  textContent?: string;
+}
+
 export interface Message {
   id: string;
   role: "user" | "assistant";
   content: string;
   createdAt: string;
+  attachments?: ChatAttachment[];
   /** True when the reply was produced by the mock service. */
   mock?: boolean;
   toolActivity?: ToolActivity;
+  /** Detective-style opening line, written by the app and not by the model. */
+  briefing?: string;
+  /** Parts of the attached documents the answer was based on, best first. */
+  passages?: { source: string; text: string; score: number }[];
 }
 
 export type ToolStatus = "running" | "done" | "error";
@@ -94,6 +109,7 @@ export interface ChatSendPayload {
   projectId: string;
   text: string;
   context: AgentContextItem[];
+  attachments?: ChatAttachment[];
   executionMode: ExecutionMode;
   model: ModelId;
 }

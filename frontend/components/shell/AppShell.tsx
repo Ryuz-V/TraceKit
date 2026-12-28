@@ -1,104 +1,71 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import { Sidebar } from "@/components/shell/Sidebar";
-import { TopToolbar } from "@/components/shell/TopToolbar";
-import { IconRail } from "@/components/shell/IconRail";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ResearchChat } from "@/components/assistant/ResearchChat";
+import { useChatStore } from "@/stores";
 import {
-  ResearchCanvas,
-  ResearchCanvasProvider,
-  canvasRef,
-} from "@/components/canvas/ResearchCanvas";
-import { ResearchAssistantPanel } from "@/components/assistant/ResearchAssistantPanel";
-import { NodePropertiesPanel } from "@/components/details/NodePropertiesPanel";
-import { CitationViewer } from "@/components/details/CitationViewer";
-import { TooltipProvider } from "@/components/ui/primitives";
-import { useMindmapStore, useUIStore, useChatStore } from "@/stores";
-import { researchService } from "@/services/mockResearchService";
-import { SAMPLE_PROJECT_ID, sampleProjects } from "@/mocks/sample";
-import { SearchDialog } from "./SearchDialog";
-import { isTypingTarget } from "@/lib/shortcuts";
+  loadWorkspace,
+  saveWorkspace,
+  type PersistedWorkspace,
+} from "@/lib/projectStorage";
+import type { Project } from "@/types";
 
 export function AppShell() {
-  const [activeProject, setActiveProject] = useState(sampleProjects[0]);
-  const projectId = useMindmapStore((s) => s.projectId);
-  const setProject = useMindmapStore((s) => s.setProject);
-  const [loaded, setLoaded] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+  const activeProjectId = useChatStore((s) => s.activeProjectId);
+  const messagesByProject = useChatStore((s) => s.messagesByProject);
+  const setActiveProjectChat = useChatStore((s) => s.setActiveProjectChat);
 
-  // Load project data through the service (no direct mock import in components).
+  // Case boards saved by earlier versions are not shown, but never dropped.
+  const canvasRef = useRef<PersistedWorkspace["canvasByProject"]>({});
+
   useEffect(() => {
-    let cancelled = false;
-    async function load(id: string) {
-      const [nodes, citations] = await Promise.all([
-        researchService.getNodes(id),
-        researchService.getCitations(id),
-      ]);
-      if (cancelled) return;
-      setProject(id, nodes, citations);
-      setLoaded(true);
-    }
-    load(SAMPLE_PROJECT_ID);
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const saved = loadWorkspace();
+    canvasRef.current = saved.canvasByProject;
+    useChatStore.getState().hydrateMessages(saved.messagesByProject);
+    const active = saved.projects.find((p) => p.id === saved.activeProjectId);
+    setActiveProjectChat(active?.id ?? null);
+    setProjects(saved.projects);
+    setHydrated(true);
+  }, [setActiveProjectChat]);
 
-  const handleSelectProject = useCallback(
-    (id: string) => {
-      const project = sampleProjects.find((p) => p.id === id);
-      if (!project) return;
-      setActiveProject(project);
+  useEffect(() => {
+    if (!hydrated) return;
+    saveWorkspace({
+      projects,
+      activeProjectId,
+      canvasByProject: canvasRef.current,
+      messagesByProject,
+    });
+  }, [hydrated, projects, activeProjectId, messagesByProject]);
+
+  /** Creates the history entry for a first question and returns its id. */
+  const handleStart = useCallback(
+    (question: string) => {
+      const project: Project = {
+        id: `proj-${Date.now()}`,
+        name: question.slice(0, 80),
+        domain: "General Research",
+        lastUpdated: new Date().toISOString(),
+        nodeCount: 0,
+      };
+      setProjects((prev) => [project, ...prev]);
+      setActiveProjectChat(project.id);
+      return project.id;
     },
-    [],
+    [setActiveProjectChat],
   );
 
-  const toolbarHandles = {
-    onZoomIn: () => canvasRef.current?.zoomIn(),
-    onZoomOut: () => canvasRef.current?.zoomOut(),
-    onFit: () => canvasRef.current?.fit(),
-    onFullscreen: () => canvasRef.current?.fullscreen(),
-    onSearch: () => setSearchOpen(true),
-    onUndo: () =>
-      useMindmapStore.temporal.getState().undo(),
-    onRedo: () =>
-      useMindmapStore.temporal.getState().redo(),
-    onRelayout: () =>
-      useMindmapStore.getState().clearAllPositions(),
-    canUndo: false,
-    canRedo: false,
-    zoomPercent: 1,
-    synced: false,
-    onOpenShortcuts: () => {},
-  };
-
   return (
-    <TooltipProvider>
-      <div className="flex h-screen w-full overflow-hidden bg-canvas text-primary">
-        <Sidebar
-          activeProjectId={activeProject.id}
-          onSelectProject={handleSelectProject}
+    <div className="board flex h-screen w-full overflow-hidden text-primary">
+      {hydrated && (
+        <ResearchChat
+          key={activeProjectId ?? "new"}
+          projects={projects}
+          onStart={handleStart}
         />
-
-        <div className="flex min-w-0 flex-1 flex-col">
-          <TopToolbar project={activeProject} handles={toolbarHandles} />
-          <div className="flex min-h-0 flex-1">
-            <div className="flex min-w-0 flex-1 flex-col">
-              <ResearchCanvasProvider>
-                <ResearchCanvas />
-              </ResearchCanvasProvider>
-            </div>
-
-            {searchOpen && <SearchDialog onClose={() => setSearchOpen(false)} />}
-
-            <ResearchAssistantPanel />
-            <NodePropertiesPanel />
-            <CitationViewer />
-            <IconRail />
-          </div>
-        </div>
-      </div>
-    </TooltipProvider>
+      )}
+    </div>
   );
 }

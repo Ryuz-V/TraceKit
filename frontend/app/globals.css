@@ -3,16 +3,23 @@
 @tailwind utilities;
 
 :root {
-  --color-canvas: #171717;
-  --color-surface: #202020;
-  --color-toolbar: #1d1d1d;
-  --color-panel: #1c1c1c;
-  --color-overlay: #222222;
-  --color-line: #303030;
-  --color-text-primary: #e5e7eb;
-  --color-text-secondary: #9ca3af;
-  --color-accent: #3b82f6;
-  --color-evidence: #2f9e6e;
+  /* Single source of truth: RGB channels for Tema Detektif "Berkas Kasus" */
+  --color-canvas: 20 22 26;       /* #14161A */
+  --color-surface: 25 28 33;      /* #191C21 */
+  --color-toolbar: 23 26 30;      /* #171A1E */
+  --color-panel: 22 25 29;        /* #16191D */
+  --color-overlay: 30 34 40;      /* #1E2228 */
+  --color-line: 42 46 53;         /* #2A2E35 */
+  --color-primary: 223 225 228;   /* #DFE1E4 */
+  --color-secondary: 167 173 184; /* #A7ADB8 */
+  --color-accent: 200 164 106;    /* #C8A46A — Kraft / map arsip */
+  --color-evidence: 200 164 106;  /* #C8A46A — Tag exhibit & kutipan bukti */
+  --color-edge: 100 107 119;      /* #646B77 */
+  --color-verified: 111 174 124;  /* #6FAE7C */
+  --color-disputed: 224 106 92;   /* #E06A5C */
+  --color-muted: 140 147 160;     /* #8C93A0 */
+  --color-dots: 34 38 44;         /* #22262C */
+  --color-pin: 196 58 48;         /* #C43A30 */
 }
 
 * {
@@ -28,18 +35,27 @@ body,
 
 body {
   margin: 0;
-  background: var(--color-canvas);
-  color: var(--color-text-primary);
+  background: rgb(var(--color-canvas));
+  color: rgb(var(--color-primary));
   font-family: var(--font-inter), system-ui, sans-serif;
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
 
-/* ---- React Flow theme overrides for a dark mindmap look ---- */
+/* ---- React Flow theme overrides for Dossier mindmap ---- */
 .react-flow__node {
   background: transparent;
-  border-radius: 0;
+  border-radius: 2px;
+}
+
+.react-flow__node:focus {
+  outline: none;
+}
+
+.react-flow__node:focus-visible {
+  outline: 2px solid rgb(var(--color-accent));
+  outline-offset: 3px;
 }
 
 .react-flow__node .react-node-handle {
@@ -47,16 +63,16 @@ body {
 }
 
 .react-flow__edge {
-  stroke: var(--color-line);
+  stroke: rgb(var(--color-edge));
   stroke-width: 1.25;
 }
 
 .react-flow__edge.selected {
-  stroke: var(--color-accent);
+  stroke: rgb(var(--color-accent));
 }
 
 .react-flow__edge text {
-  fill: var(--color-text-secondary);
+  fill: rgb(var(--color-secondary));
 }
 
 .react-flow__attribution {
@@ -64,8 +80,8 @@ body {
 }
 
 .react-flow__minimap {
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
+  background: rgb(var(--color-surface));
+  border: 1px solid rgb(var(--color-line));
   border-radius: 8px;
 }
 
@@ -78,9 +94,77 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #333;
+  background: rgb(var(--color-line));
   border-radius: 6px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #444;
+  background: rgb(var(--color-edge) / 0.6);
+}
+
+/* ---- Evidence board: cork, pinned paper and red thread ---- */
+.board {
+  --color-canvas: 36 28 19;
+  --color-overlay: 26 20 13;
+  --color-line: 59 46 31;
+  --color-primary: 244 234 214;
+  --color-secondary: 201 180 143;
+  background: radial-gradient(#3a2d1e 1px, transparent 1.4px) 0 0 / 9px 9px #241c13;
+}
+
+/* Dark-on-light values for everything placed on a paper card. */
+.paper {
+  --color-canvas: 247 240 222;
+  --color-overlay: 247 240 222;
+  --color-line: 200 184 152;
+  --color-primary: 42 33 24;
+  --color-secondary: 74 61 46;
+  --color-muted: 103 87 66;
+  --color-accent: 163 42 34;
+  --color-verified: 47 107 60;
+  --color-disputed: 172 42 34;
+  color: rgb(var(--color-primary));
+  background: #efe6d2;
+  border-radius: 2px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.45);
+}
+
+.pin {
+  position: absolute;
+  z-index: 1;
+  top: -7px;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ff6b5e, #a3221a);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
+}
+
+.thread path {
+  fill: none;
+  stroke: rgb(var(--color-pin));
+  stroke-width: 2;
+}
+
+.font-typewriter {
+  font-family: var(--font-special-elite), "Courier New", monospace;
+}
+
+.stamp {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1.5px solid currentColor;
+  font: 700 12px var(--font-courier-prime), "Courier New", monospace;
+  transform: rotate(-3deg);
+}
+
+.exhibit {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 7px;
+  background: #2a2118;
+  color: #efe6d2;
+  font: 12px var(--font-courier-prime), "Courier New", monospace;
+  overflow-wrap: anywhere;
 }
